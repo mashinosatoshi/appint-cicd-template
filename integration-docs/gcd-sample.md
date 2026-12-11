@@ -71,7 +71,7 @@ function executeScript(event) {
     return value;
   }
 
-  // 最大公約数(ユークリッドの互除法)
+  // ユークリッドの互除法で、最大公約数を求める。
   function greatestCommonDivisor(x, y) {
     while (y !== 0) {
       const rest = x % y;
