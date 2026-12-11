@@ -1,0 +1,217 @@
+name: Integrations
+
+# PR          : 検証 → ステージングに反映して E2E テスト → 承認ボタン → 本番に非公開で版を作成
+# main へのマージ: 承認して作った版を公開
+# 手動実行(main): 上のすべてを続けて実行する(初回や、やり直しに使う)
+# 必要な設定は docs/setup.md を参照。
+
+on:
+  # パスで絞らない。ジョブを必須チェックにしたとき、対象外のファイルだけの PR がマージできなくなるため。
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'integrations/**'
+  workflow_dispatch:
+    inputs:
+      all:
+        description: 変更の有無にかかわらず、すべての統合を対象にする(初回など)
+        type: boolean
+        default: false
+
+permissions: {}
+
+# 同じ PR に新しい push があれば、前の実行(承認待ちを含む)を取り消す。main の実行は取り消さない。
+concurrency:
+  group: integrations-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate integration files
+        run: node scripts/validate-integrations.mjs integrations
+
+      - name: Test integration scripts
+        run: node scripts/test-integrations.mjs
+
+      - name: Check E2E definitions
+        run: node scripts/release.mjs check
+
+  plan:
+    name: Plan
+    needs: validate
+    # Google Cloud が未設定の間と、フォークからの PR では、反映するジョブをすべてスキップする。
+    if: >-
+      (vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' || vars.DRY_RUN == 'true') &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name != 'pull_request' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # 直近に公開が成功した実行のコミットを調べる
+    outputs:
+      files: ${{ steps.select.outputs.files }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select integrations
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          DEPLOY_ALL: ${{ inputs.all || false }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            # PR はマージ後の内容(マージコミット)を調べる。1 つ目の親がマージ先。
+            files="$(git diff --no-renames --diff-filter=d --name-only HEAD^1 HEAD -- ':(glob)integrations/*.json')"
+          else
+            # 直前の push ではなく「直近に公開が成功した実行」と比べて、失敗した実行の変更を取りこぼさない。
+            runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/integrations.yml/runs?branch=main&status=success&per_page=50" \
+              --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"')"
+            base=""
+            while read -r run_id head_sha; do
+              [ -n "$run_id" ] || continue
+              published="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" \
+                --jq '[.jobs[] | select(.name == "Publish" and .conclusion == "success")] | length')"
+              if [ "$published" -gt 0 ]; then
+                base="$head_sha"
+                break
+              fi
+            done <<< "$runs"
+            files="$(BASE_SHA="$base" HEAD_SHA="$GITHUB_SHA" bash scripts/select-integrations.sh)"
+          fi
+          echo "対象: ${files:-なし}"
+          echo "files=$(echo "$files" | xargs)" >> "$GITHUB_OUTPUT"
+
+  staging:
+    name: Staging
+    needs: plan
+    if: needs.plan.outputs.files != '' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    # ステージングは 1 つなので、直列に実行する。
+    concurrency:
+      group: staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        if: vars.DRY_RUN != 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Deploy to staging and run E2E tests
+        env:
+          DRY_RUN: ${{ vars.DRY_RUN }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          FILES: ${{ needs.plan.outputs.files }}
+        run: |
+          read -ra files <<< "$FILES"
+          node scripts/release.mjs staging "${files[@]}"
+
+  prepare:
+    name: Production draft
+    needs: [plan, staging]
+    if: needs.plan.outputs.files != '' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production-approval # 必須レビュアーを設定する(ここで承認ボタンが出る)
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        if: vars.DRY_RUN != 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Create unpublished production versions
+        env:
+          DRY_RUN: ${{ vars.DRY_RUN }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          FILES: ${{ needs.plan.outputs.files }}
+        run: |
+          read -ra files <<< "$FILES"
+          node scripts/release.mjs prepare "${files[@]}"
+
+  publish:
+    name: Publish
+    needs: [plan, prepare]
+    # マージ(push)では prepare がスキップされるので、!cancelled() を付けて条件を自分で書く。
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.files != '' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.prepare.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production # デプロイできるブランチを main に限定する
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        if: vars.DRY_RUN != 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Publish the approved versions
+        env:
+          DRY_RUN: ${{ vars.DRY_RUN }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          FILES: ${{ needs.plan.outputs.files }}
+        run: |
+          read -ra files <<< "$FILES"
+          node scripts/release.mjs publish "${files[@]}"

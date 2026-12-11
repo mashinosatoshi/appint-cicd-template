@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # SHA で固定している Action を、新しいバージョンへ更新する PR を作る。
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

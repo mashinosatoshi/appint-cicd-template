@@ -1,0 +1,156 @@
+# Application Integration CI/CD テンプレート
+
+Google Cloud の [Application Integration](https://docs.cloud.google.com/application-integration/docs) の統合を Git で管理し、ステージングでのテストと承認を経て、GitHub Actions で本番に公開するためのテンプレートです。
+
+Google の公式なものではありません。
+
+## 流れ
+
+| タイミング | 起きること |
+|---|---|
+| コミット、push | 手元で JavaScript ノードのテストを実行し、レビュー用の文書を作り直す |
+| プルリクエストの作成と更新 | ステージングに反映して公開し、E2E テストを実行する |
+| 承認ボタン | 本番に**非公開**で版を作り、テストする |
+| `main` へのマージ | 承認して作った版を、本番で公開する（作り直さない） |
+
+```mermaid
+flowchart TD
+  pr["プルリクエスト"] --> validate["Validate<br/>JSON の検査と単体テスト"]
+  validate --> plan["Plan<br/>変更した統合を選ぶ"]
+  plan --> staging["Staging<br/>反映、E2E テスト、公開"]
+  staging --> approve{"承認ボタン"}
+  approve --> prepare["Production draft<br/>本番に非公開で作成、テスト"]
+  prepare --> merge["main にマージ"]
+  merge --> publish["Publish<br/>承認した版を公開"]
+```
+
+テストした版そのものが本番で公開されます。テストに通った版にだけ、JSON の内容を表すラベル（`ready-<ハッシュ>`）を付け、マージ後は同じ内容の版だけを公開します。承認せずにマージした場合や、承認の後で内容が変わった場合は、何も公開せずに失敗します。
+
+## できること
+
+- **本番の前に、実際の Application Integration で確かめる:** REST やサブ統合の呼び出しを模擬したテストと、公開後の呼び出し確認を行います。
+- **JavaScript ノードのテストを必須にする:** 統合の JSON からコードを取り出して、Node.js で実行します。
+- **鍵ファイルを使わない:** Workload Identity Federation で認証し、GitHub の環境ごとに使える権限を分けます。
+- **レビュー用の文書を自動で作る:** 統合の JSON から、変数、フロー図（Mermaid）、ノードの設定、コードをまとめます。
+
+外部のパッケージは使いません（`npm install` は不要です）。
+
+## 構成
+
+| パス | 内容 |
+|---|---|
+| [integrations/](integrations/) | 統合の JSON。1 ファイルが 1 つの統合で、ファイル名が統合名になる |
+| [integration-tests/](integration-tests/) | JavaScript ノードの単体テスト |
+| [integration-e2e/](integration-e2e/) | ステージングと本番で実行する E2E テストの定義 |
+| [integration-docs/](integration-docs/) | 統合ごとの文書（自動生成） |
+| [scripts/](scripts/) | 検証、テスト、反映のスクリプト |
+| [.githooks/](.githooks/) | コミット時と push 時に検査するフック |
+| [.github/workflows/integrations.yml](.github/workflows/integrations.yml) | ワークフロー |
+| [docs/setup.md](docs/setup.md) | GitHub と Google Cloud の設定手順 |
+
+サンプルは [gcd-sample](integrations/gcd-sample.json)（API トリガーで整数 A, B を受け取り、最大公約数を返す）です。[文書](integration-docs/gcd-sample.md)、[単体テスト](integration-tests/gcd-sample.test.mjs)、[E2E の定義](integration-e2e/gcd-sample.json) がそろっています。
+
+## 使い始める
+
+必要なものは、Git と Node.js です。Windows では、Git for Windows に含まれる `sh` でフックが動きます。
+
+1. GitHub の **Use this template** で、自分のリポジトリを作ります。承認ボタンは、公開リポジトリなら無料プランで使えます。非公開リポジトリでは GitHub Enterprise が必要です。
+2. フックを有効にします（クローンごとに 1 回）。
+
+   ```sh
+   git config core.hooksPath .githooks
+   ```
+
+3. 手元で検査が通ることを確認します。Google Cloud には接続しません。
+
+   ```sh
+   node scripts/validate-integrations.mjs integrations   # JSON の構造と、埋め込み JavaScript の構文
+   node scripts/test-integrations.mjs                    # 単体テスト
+   node scripts/release.mjs check                        # E2E の定義
+   ```
+
+4. [設定手順](docs/setup.md) に従って設定します。Google Cloud を用意する前でも、ドライランで承認の流れを試せます。
+
+## 単体テスト
+
+JavaScript ノードのある統合は、すべて、`integration-tests/<統合名>.test.mjs` が必要です。`node scripts/test-integrations.mjs` が次を確かめます。
+
+- JavaScript ノードのある統合にテストファイルがあり、統合のないテストファイルがない
+- すべてのテストが成功する
+- すべての JavaScript ノードが実行され、1 回以上は例外なく終わっている
+- 通らなかった分岐は、警告として表示する
+
+雛形は `node scripts/new-integration-test.mjs <統合名>` で作ります。
+
+```js
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadScriptTask } from '../scripts/lib/load-script-task.mjs';
+
+const gcd = loadScriptTask('gcd-sample', '2'); // 統合名と、JavaScript ノードの taskId
+
+test('12 と 18 の最大公約数は 6', () => {
+  assert.deepEqual(gcd({ A: 12, B: 18 }), { gcd: 6 }); // 入力の変数と、ノードが書いた変数
+});
+```
+
+- 統合の `integrationParameters` にない変数を読み書きすると、エラーになります。
+- 配列の型の変数に空の配列を書くと、実環境と同じくエラーになります。
+- 現在時刻は `2026-01-01T00:00:00Z` に固定されます。`now` の指定で変えられます。
+- API の応答の例は `integration-tests/fixtures/<統合名>/` に置きます。個人情報や社名を含まない架空のデータにします。
+
+## E2E テスト
+
+すべての統合に、`integration-e2e/<統合名>.json` が必要です。
+
+```json
+{
+  "tests": [
+    {
+      "name": "更新がない",
+      "input": { "folderId": "EXAMPLE_FOLDER" },
+      "mock": { "2": { "Task_2_responseBody": "{}" } },
+      "expect": { "updateCount": 0 }
+    }
+  ],
+  "smoke": [
+    { "name": "API から呼べる", "input": {}, "expect": {} }
+  ]
+}
+```
+
+| 項目 | 内容 |
+|---|---|
+| `tests` | 公開前の版に対して、Application Integration のテストケースとして実行する。ステージングと本番の両方で使う |
+| `tests[].input` / `expect` | 入力の変数と、期待する出力の変数（書いた変数だけを比べる） |
+| `tests[].mock` | タスク ID ごとの模擬。値を書くか、`"skip"`。**REST やサブ統合など、外部を呼ぶノードは必須**。`{ "$fixture": "..." }` で、単体テストの応答の例を使える |
+| `tests[].expectErrorAt` | そのタスクが失敗することを期待する |
+| `tests[].expectNotExecuted` | 分岐で、実行されないことを期待するタスク |
+| `smoke` | ステージングで公開した後に、API トリガーから実際に実行する。**副作用がなく、何度実行してもよい入力**だけを書く。`required: false` は、失敗しても警告 |
+
+ステージングは、`<統合名>-stg` という名前で反映します。サブ統合を呼ぶ統合は、呼び出し先も一緒に反映し、ステージングどうしを呼ぶように書き換えます。そのため、トリガー ID には統合名を含めてください（コンソールの既定の形です）。
+
+## 統合の文書
+
+`integrations/` の変更をコミットすると、pre-commit フックが `integration-docs/` を作り直します。文書は直接編集せず、JSON を変更します。手動で作り直すには、`node scripts/generate-integration-docs.mjs` を実行します。
+
+## 知っておくこと
+
+- **公開の直後は、API の呼び出しが前の版で実行されることがあります。** 公開後の確認は、今公開した版で実行されるまでやり直します。
+- **テストケースが失敗すると、API は `FAILED` だけを返します。** 理由は、下書きに残るテストケースを、コンソールで実行して確認します。
+- ステージングは 1 つです。プルリクエストを複数開くと、後から反映した内容になります。
+- 呼び出される側の統合だけを変更した場合、呼び出す側の E2E は実行されません。
+- JSON を削除しても、Application Integration 側の統合は削除されません。
+- 認証プロファイルとコネクタは、統合の JSON に含まれません。ステージングと本番のそれぞれに、同じ名前で用意します。
+
+## セキュリティ
+
+- フォークからのプルリクエストでは Validate だけが動き、Google Cloud の認証情報は渡りません。
+- 承認前のプルリクエストのコードは、ステージングの権限しか使えないように設定します（[設定手順](docs/setup.md)）。
+- **承認する前に、ワークフローと `scripts/` の変更も確認してください。** 承認すると、そのプルリクエストのコードが本番の権限で動きます。
+- 公開リポジトリでは、実行ログも公開されます。テストの入力と期待値には、架空のデータを使います。
+- フックを有効にすると、チェックアウト中のブランチのスクリプトが手元で実行されます。他人のプルリクエストを確認するときは、内容を読んでからにしてください。
+
+## ライセンス
+
+[MIT License](LICENSE)

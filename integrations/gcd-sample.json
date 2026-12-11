@@ -1,0 +1,123 @@
+{
+  "triggerConfigs": [{
+    "label": "API Trigger",
+    "startTasks": [{
+      "taskId": "2"
+    }],
+    "properties": {
+      "Trigger name": "gcd-sample_API_1"
+    },
+    "triggerType": "API",
+    "triggerNumber": "1",
+    "triggerId": "api_trigger/gcd-sample_API_1",
+    "position": {
+      "x": -576,
+      "y": -576
+    },
+    "inputVariables": {
+      "names": ["A", "B"]
+    },
+    "outputVariables": {
+      "names": ["gcd"]
+    }
+  }],
+  "taskConfigs": [{
+    "task": "JavaScriptTask",
+    "taskId": "2",
+    "parameters": {
+      "javaScriptEngine": {
+        "key": "javaScriptEngine",
+        "value": {
+          "stringValue": "V8"
+        }
+      },
+      "script": {
+        "key": "script",
+        "value": {
+          "stringValue": "function executeScript(event) {\n  // A, B は 1 以上の整数だけを受け付ける。\n  function readPositiveInteger(name) {\n    const raw = event.getParameter(name);\n    const value = Number(raw);\n    if (!Number.isSafeInteger(value) || value <= 0) {\n      throw new Error(name + \" には 1 以上の整数を指定してください: \" + raw);\n    }\n    return value;\n  }\n\n  // 最大公約数(ユークリッドの互除法)\n  function greatestCommonDivisor(x, y) {\n    while (y !== 0) {\n      const rest = x % y;\n      x = y;\n      y = rest;\n    }\n    return x;\n  }\n\n  const a = readPositiveInteger(\"A\");\n  const b = readPositiveInteger(\"B\");\n\n  // 結果は A, B のどちらよりも大きくならないので、桁あふれの確認は要らない。\n  event.setParameter(\"gcd\", greatestCommonDivisor(a, b));\n}\n"
+        }
+      }
+    },
+    "taskExecutionStrategy": "WHEN_ALL_SUCCEED",
+    "displayName": "最大公約数を計算",
+    "externalTaskType": "NORMAL_TASK",
+    "position": {
+      "x": -571,
+      "y": -481
+    }
+  }],
+  "integrationParameters": [{
+    "key": "`ExecutionMode`",
+    "dataType": "STRING_VALUE",
+    "defaultValue": {
+      "stringValue": ""
+    },
+    "displayName": "`ExecutionMode`",
+    "isTransient": true
+  }, {
+    "key": "`ErrorInfo`",
+    "dataType": "JSON_VALUE",
+    "defaultValue": {
+      "jsonValue": "{\n  \"message\": \"\",\n  \"code\": 0.0\n}"
+    },
+    "displayName": "`ErrorInfo`",
+    "isTransient": true,
+    "jsonSchema": "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"code\": {\n      \"type\": \"number\"\n    },\n    \"message\": {\n      \"type\": \"string\"\n    }\n  }\n}"
+  }, {
+    "key": "`ExecutionId`",
+    "dataType": "STRING_VALUE",
+    "defaultValue": {
+      "stringValue": ""
+    },
+    "displayName": "`ExecutionId`",
+    "isTransient": true
+  }, {
+    "key": "`IntegrationName`",
+    "dataType": "STRING_VALUE",
+    "defaultValue": {
+      "stringValue": ""
+    },
+    "displayName": "`IntegrationName`",
+    "isTransient": true
+  }, {
+    "key": "`Region`",
+    "dataType": "STRING_VALUE",
+    "defaultValue": {
+      "stringValue": ""
+    },
+    "displayName": "`Region`",
+    "isTransient": true
+  }, {
+    "key": "`ProjectId`",
+    "dataType": "STRING_VALUE",
+    "defaultValue": {
+      "stringValue": ""
+    },
+    "displayName": "`ProjectId`",
+    "isTransient": true
+  }, {
+    "key": "A",
+    "dataType": "INT_VALUE",
+    "displayName": "A",
+    "inputOutputType": "IN",
+    "description": "1 以上の整数"
+  }, {
+    "key": "B",
+    "dataType": "INT_VALUE",
+    "displayName": "B",
+    "inputOutputType": "IN",
+    "description": "1 以上の整数"
+  }, {
+    "key": "gcd",
+    "dataType": "INT_VALUE",
+    "displayName": "gcd",
+    "inputOutputType": "OUT",
+    "description": "A と B の最大公約数"
+  }],
+  "databasePersistencePolicy": "DATABASE_PERSISTENCE_ASYNC",
+  "cloudLoggingDetails": {
+    "cloudLoggingSeverity": "CLOUD_LOGGING_SEVERITY_UNSPECIFIED",
+    "enableCloudLogging": false
+  },
+  "eucHardeningDisposition": "HARDENED"
+}

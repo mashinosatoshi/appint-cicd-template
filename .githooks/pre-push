@@ -1,0 +1,62 @@
+#!/bin/sh
+# push の前に、次の 2 つを行う。
+#   1. main への直接の push を拒否する。
+#      GitHub 側のブランチ保護の補助。ブランチ保護を使えないプラン(GitHub Free の非公開リポジトリなど)でも、手元の Git で防げる。
+#      変更は、ブランチを push し、GitHub でプルリクエストを作ってマージする。
+#   2. push するブランチの内容に対して、すべての統合のテストを実行する。通らなければ、push を止める。
+# 有効にする方法(クローンごとに 1 回): git config core.hooksPath .githooks
+
+# 標準入力に「<ローカルの ref> <ローカルの SHA> <送り先の ref> <送り先の SHA>」が 1 行ずつ渡される。
+input="$(cat)"
+
+# 1. main への push(main の削除を含む)を拒否する。
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    {
+      echo "pre-push: main への直接の push は禁止しています。"
+      echo "  ブランチを push し、GitHub でプルリクエストを作ってマージしてください。"
+      echo "  すでに main にコミットした場合は、次の 2 つで、コミットをブランチに移せます。"
+      echo "    git switch -c <新しいブランチ名>"
+      echo "    git branch -f main origin/main"
+    } >&2
+    exit 1
+  fi
+done <<EOF
+$input
+EOF
+
+# 2. push するブランチの内容(作業ツリーではなく、push されるコミット)で、統合のテストを実行する。
+temp=""
+trap '[ -n "$temp" ] && rm -rf "$temp"' EXIT
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_ref" in refs/heads/*) ;; *) continue ;; esac # タグなどは対象外
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac       # SHA がすべて 0 のときは、ブランチの削除
+
+  if ! command -v node >/dev/null 2>&1; then
+    echo "pre-push: node が見つからないため、統合のテストを実行できません。" >&2
+    exit 1
+  fi
+  temp="$(mktemp -d)" || exit 1
+  if ! git archive "$local_sha" | tar -x -C "$temp"; then
+    echo "pre-push: $local_ref の内容を取り出せませんでした。" >&2
+    exit 1
+  fi
+  # テストの仕組みがない古いコミットは、検査しない。
+  if [ -f "$temp/scripts/test-integrations.mjs" ]; then
+    echo "pre-push: $local_ref の統合のテストを実行します"
+    if ! (cd "$temp" && node scripts/test-integrations.mjs </dev/null); then
+      {
+        echo "pre-push: 統合のテストが通らないため、push を止めました。上の出力を確認してください。"
+        echo "  急ぐときは git push --no-verify で止められますが、GitHub の検証(Validate)で、同じ検査に落ちます。"
+      } >&2
+      exit 1
+    fi
+  fi
+  rm -rf "$temp"
+  temp=""
+done <<EOF
+$input
+EOF
+
+exit 0

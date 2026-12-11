@@ -1,0 +1,40 @@
+#!/bin/sh
+# コミットする内容に合わせて、次の 2 つを行う。
+#   1. 統合の JavaScript ノードのテストを、ステージした内容に対して実行する。通らなければ、コミットを止める。
+#   2. 統合の文書(integration-docs/)を作り直し、同じコミットに含める。
+# 有効にする方法(クローンごとに 1 回): git config core.hooksPath .githooks
+
+# 統合、テスト、テストの仕組み、文書、生成スクリプトのどれも変わらないコミットでは、何もしない。
+if git diff --cached --quiet -- integrations integration-tests integration-docs scripts/lib scripts/test-integrations.mjs scripts/generate-integration-docs.mjs; then
+  exit 0
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: node が見つからないため、統合のテストと文書の生成ができません。" >&2
+  exit 1
+fi
+
+# 1. 統合のテスト(コミットに関係する統合だけ)。
+if ! git diff --cached --quiet -- integrations integration-tests scripts/lib scripts/test-integrations.mjs; then
+  if ! node scripts/test-integrations.mjs --staged; then
+    {
+      echo "pre-commit: 統合のテストが通らないため、コミットを止めました。上の出力を確認してください。"
+      echo "  新しい統合のテストの雛形は、node scripts/new-integration-test.mjs <統合名> で作れます。"
+      echo "  急ぐときは git commit --no-verify で止められますが、GitHub の検証(Validate)で、同じ検査に落ちます。"
+    } >&2
+    exit 1
+  fi
+fi
+
+# 2. 統合の文書。
+if git diff --cached --quiet -- integrations integration-docs scripts/generate-integration-docs.mjs; then
+  exit 0
+fi
+
+node scripts/generate-integration-docs.mjs --staged || exit 1
+
+# 生成した結果、差分がすべてなくなった場合は、空のコミットを作らない(マージの完了は除く)。
+if git diff --cached --quiet && [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
+  echo "pre-commit: コミットする変更がありません。生成文書への直接の変更は、JSON から作り直した内容に戻しました。" >&2
+  exit 1
+fi

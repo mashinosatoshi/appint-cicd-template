@@ -1,0 +1,2 @@
+# 改行は LF に統一する(シェルスクリプトと JSON が Windows の CRLF で壊れないようにする)。
+* text=auto eol=lf

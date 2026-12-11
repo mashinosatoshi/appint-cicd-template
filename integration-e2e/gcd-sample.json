@@ -1,0 +1,9 @@
+{
+  "tests": [
+    { "name": "12 と 18 の最大公約数は 6", "input": { "A": 12, "B": 18 }, "expect": { "gcd": 6 } },
+    { "name": "0 は失敗する", "input": { "A": 0, "B": 5 }, "expectErrorAt": "2" }
+  ],
+  "smoke": [
+    { "name": "API から呼ぶと 6 が返る", "input": { "A": 12, "B": 18 }, "expect": { "gcd": 6 } }
+  ]
+}
