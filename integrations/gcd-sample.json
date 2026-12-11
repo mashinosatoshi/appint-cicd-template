@@ -34,7 +34,7 @@
       "script": {
         "key": "script",
         "value": {
-          "stringValue": "function executeScript(event) {\n  // A, B は 1 以上の整数だけを受け付ける。\n  function readPositiveInteger(name) {\n    const raw = event.getParameter(name);\n    const value = Number(raw);\n    if (!Number.isSafeInteger(value) || value <= 0) {\n      throw new Error(name + \" には 1 以上の整数を指定してください: \" + raw);\n    }\n    return value;\n  }\n\n  // 最大公約数(ユークリッドの互除法)\n  function greatestCommonDivisor(x, y) {\n    while (y !== 0) {\n      const rest = x % y;\n      x = y;\n      y = rest;\n    }\n    return x;\n  }\n\n  const a = readPositiveInteger(\"A\");\n  const b = readPositiveInteger(\"B\");\n\n  // 結果は A, B のどちらよりも大きくならないので、桁あふれの確認は要らない。\n  event.setParameter(\"gcd\", greatestCommonDivisor(a, b));\n}\n"
+          "stringValue": "function executeScript(event) {\n  // A, B は 1 以上の整数だけを受け付ける。\n  function readPositiveInteger(name) {\n    const raw = event.getParameter(name);\n    const value = Number(raw);\n    if (!Number.isSafeInteger(value) || value <= 0) {\n      throw new Error(name + \" には 1 以上の整数を指定してください: \" + raw);\n    }\n    return value;\n  }\n\n  // ユークリッドの互除法で、最大公約数を求める。\n  function greatestCommonDivisor(x, y) {\n    while (y !== 0) {\n      const rest = x % y;\n      x = y;\n      y = rest;\n    }\n    return x;\n  }\n\n  const a = readPositiveInteger(\"A\");\n  const b = readPositiveInteger(\"B\");\n\n  // 結果は A, B のどちらよりも大きくならないので、桁あふれの確認は要らない。\n  event.setParameter(\"gcd\", greatestCommonDivisor(a, b));\n}\n"
         }
       }
     },
