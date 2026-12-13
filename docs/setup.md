@@ -14,6 +14,10 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 ## 1. GitHub の設定
 
+**無料プランで承認の流れを使うには、リポジトリを公開（Public）にします。** 無料プランの非公開リポジトリでは、`production-approval` の必須レビュアー（承認ボタン）を設定できず、ルールセットも適用されません。必須レビュアーは、GitHub Pro と Team でも公開リポジトリでしか使えません。非公開のまま承認の流れを使うには、GitHub Enterprise が必要です。
+
+公開の切り替えは、**Settings** → **General** → **Danger Zone** → **Change repository visibility** です。公開すると、コード、コミット履歴、実行ログを誰でも読めます。切り替える前に、業務の統合や社内の情報が含まれていないことを確認してください。
+
 ### 1.1 環境を作る
 
 **Settings** → **Environments** で、上の表の 3 つを作ります。
@@ -25,11 +29,18 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 ### 1.2 `main` を保護する
 
-**Settings** → **Rules** → **Rulesets** で、`main` に次を設定します。
+**Settings** → **Rulesets** → **Rulesets** で、**New ruleset** → **New branch ruleset** を選びます（画面によっては、左のメニューが **Rules** → **Rulesets** です）。次のように設定して、**Create** を押します。
 
-- **Require a pull request before merging**
-- **Require status checks to pass**: `Validate`、`Plan`、`Staging`、`Production draft`
-- **Require branches to be up to date before merging**
+| 項目 | 設定 |
+|---|---|
+| **Ruleset Name** | 任意（例: `protect-main`） |
+| **Enforcement status** | **Active**（**Disabled** のままだと適用されません） |
+| **Target branches** | **Add target** → **Include default branch** |
+
+**Branch rules** では、最初から入っているチェックを残して、次を追加します。
+
+- **Require a pull request before merging**: 1 人で運用する場合は、**Required approvals** を `0` のままにします（自分のプルリクエストは承認できないため）。
+- **Require status checks to pass**: **Add checks** にチェック名を入力して、`Validate`、`Plan`、`Staging`、`Production draft` を追加します。**Require branches to be up to date before merging** にもチェックを入れます。
 
 `Production draft` が承認待ちの間は、マージできません。
 
@@ -141,7 +152,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 | `Publish` が「承認して作った版がありません」で失敗する | 承認せずにマージしたか、承認の後で `main` の同じ統合が変わった。`main` で手動実行する |
 | アップロードが 403（`... is currently locked by ...`）で失敗する | コンソールで下書きを開いたままで、編集ロックが残っている。下書きを閉じるか破棄して、再実行する |
 | テストケースが `FAILED` になる | API は理由を返さない。コンソールで、下書きのテストケース（`case-1` など）を実行して確認する |
-| 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない |
+| 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない。無料プランの非公開リポジトリでは設定できない（[1 章](#1-github-の設定)） |
 
 ## 参考資料
 
