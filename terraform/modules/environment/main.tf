@@ -1,9 +1,10 @@
 # 1 つの環境(プロジェクト)の準備: API、Application Integration のリージョン、デプロイ用のサービスアカウント。
 
 locals {
-  uses_connectors = length(var.connections) > 0
+  uses_connectors = length(var.definitions.connections) > 0
+  uses_pubsub     = length(var.definitions.pubsub_topics) > 0
 
-  apis = toset(concat(
+  apis = setunion(
     [
       "cloudresourcemanager.googleapis.com",
       "iam.googleapis.com",
@@ -11,7 +12,9 @@ locals {
       "integrations.googleapis.com",
     ],
     local.uses_connectors ? ["connectors.googleapis.com", "secretmanager.googleapis.com"] : [],
-  ))
+    local.uses_pubsub ? ["pubsub.googleapis.com"] : [],
+    var.definitions.apis,
+  )
 }
 
 resource "google_project_service" "apis" {
@@ -36,6 +39,8 @@ resource "google_integrations_client" "this" {
 }
 
 resource "google_service_account" "deploy" {
+  count = var.create_deploy_account ? 1 : 0
+
   project      = var.project_id
   account_id   = "appint-${var.environment}"
   display_name = "Application Integration deploy (${var.environment})"
@@ -44,9 +49,9 @@ resource "google_service_account" "deploy" {
 }
 
 resource "google_project_iam_member" "deploy" {
-  for_each = setunion(["roles/integrations.integrationEditor"], var.extra_deploy_roles)
+  for_each = var.create_deploy_account ? setunion(["roles/integrations.integrationEditor"], var.definitions.deploy_roles) : toset([])
 
   project = var.project_id
   role    = each.value
-  member  = google_service_account.deploy.member
+  member  = google_service_account.deploy[0].member
 }

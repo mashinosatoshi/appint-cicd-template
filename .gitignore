@@ -11,3 +11,5 @@ Thumbs.db
 *.tfvars.json
 *.tfplan
 crash.log
+# 手で作ったものを取り込む指定には、プロジェクト ID が入る。
+imports.tf

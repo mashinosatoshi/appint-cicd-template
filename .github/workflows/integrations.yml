@@ -51,6 +51,9 @@ jobs:
       - name: Check E2E definitions
         run: node scripts/release.mjs check
 
+      - name: Check Terraform definitions
+        run: node scripts/check-terraform-refs.mjs
+
   plan:
     name: Plan
     needs: validate

@@ -1,10 +1,13 @@
 # Integration Connectors の接続と、実行時に使うサービスアカウント。接続がなければ、何も作らない。
 
 locals {
+  # コネクタが実行時に使うサービスアカウントに付けるロール。全部の接続の指定を合わせる。
+  connector_roles = toset(flatten([for connection in values(var.definitions.connections) : tolist(connection.connector_roles)]))
+
   # 接続が参照する Secret Manager のバージョン名から、シークレット名を取り出す。
   secret_ids = toset([
     for version in flatten([
-      for connection in values(var.connections) : concat(
+      for connection in values(var.definitions.connections) : concat(
         values(connection.config_secrets),
         compact([
           try(connection.auth.password_secret_version, null),
@@ -31,7 +34,7 @@ resource "google_service_account" "connector" {
 }
 
 resource "google_project_iam_member" "connector" {
-  for_each = local.uses_connectors ? var.connector_roles : toset([])
+  for_each = local.connector_roles
 
   project = var.project_id
   role    = each.value
@@ -49,7 +52,7 @@ resource "google_secret_manager_secret_iam_member" "connector" {
 }
 
 resource "google_integration_connectors_connection" "this" {
-  for_each = var.connections
+  for_each = var.definitions.connections
 
   project           = var.project_id
   location          = var.region

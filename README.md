@@ -44,7 +44,7 @@ flowchart TD
 | [integration-e2e/](integration-e2e/) | ステージングと本番で実行する E2E テストの定義 |
 | [integration-docs/](integration-docs/) | 統合ごとの文書（自動生成） |
 | [scripts/](scripts/) | 検証、テスト、反映のスクリプト |
-| [terraform/](terraform/) | Google Cloud の準備（任意） |
+| [terraform/](terraform/) | Google Cloud の準備（任意）。共通と統合ごとの定義を、環境ごとに反映する |
 | [.githooks/](.githooks/) | コミット時と push 時に検査するフック |
 | [.github/workflows/integrations.yml](.github/workflows/integrations.yml) | ワークフロー |
 | [docs/setup.md](docs/setup.md) | GitHub と Google Cloud の設定手順 |
@@ -69,6 +69,7 @@ flowchart TD
    node scripts/check-personal-info.mjs                  # 削除し忘れたメールアドレスなど
    node scripts/test-integrations.mjs                    # 単体テスト
    node scripts/release.mjs check                        # E2E の定義
+   node scripts/check-terraform-refs.mjs                 # Terraform の定義の書き忘れ
    ```
 
 4. [設定手順](docs/setup.md) に従って設定します。Google Cloud を用意する前でも、ドライランで承認の流れを試せます。
@@ -143,7 +144,8 @@ test('12 と 18 の最大公約数は 6', () => {
 - ステージングは 1 つです。プルリクエストを複数開くと、後から反映した内容になります。
 - 呼び出される側の統合だけを変更した場合、呼び出す側の E2E は実行されません。
 - JSON を削除しても、Application Integration 側の統合は削除されません。
-- 認証プロファイルとコネクタは、統合の JSON に含まれません。ステージングと本番のそれぞれに、同じ名前で用意します（[Terraform](terraform/README.md) でも作れます）。
+- 認証プロファイルとコネクタの接続そのものは、統合の JSON に含まれません。環境のそれぞれに、同じ名前で用意します（[Terraform](terraform/README.md) でも作れます）。
+- **コネクタを使う統合の JSON には、接続のパス（プロジェクト ID を含む）が書かれます。** `scripts/release.mjs` は、このパスを書き換えません。別のプロジェクトに反映する前に、参照先を確認してください。Pub/Sub や Cloud Scheduler のトリガーの設定に含まれる、環境ごとの値も同じです。
 
 ## セキュリティ
 

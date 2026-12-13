@@ -8,9 +8,9 @@ output "github_variables" {
       }
     },
     {
-      for github_environment, environment in local.github_environments : github_environment => {
-        GCP_PROJECT_ID      = var.environments[environment].project_id
-        GCP_SERVICE_ACCOUNT = module.environment[environment].deploy_service_account_email
+      for github_environment, account in local.accounts : github_environment => {
+        GCP_PROJECT_ID      = account.project_id
+        GCP_SERVICE_ACCOUNT = account.email
       }
     },
   )

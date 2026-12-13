@@ -8,11 +8,9 @@ terraform {
     }
   }
 
-  # 状態には、認証プロファイルの秘密の値が平文で入る。手元に置かず、アクセスを絞った GCS バケットに保存する。
+  # 状態は、手元に置かず、アクセスを絞った GCS バケットに保存する。
   # バケット名は、初期化のときに渡す: terraform init -backend-config="bucket=<バケット名>"
   backend "gcs" {
-    prefix = "appint-cicd"
+    prefix = "appint-cicd/github"
   }
 }
-
-provider "google" {}
