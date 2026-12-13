@@ -39,6 +39,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check personal information
+        run: node scripts/check-personal-info.mjs
+
       - name: Validate integration files
         run: node scripts/validate-integrations.mjs integrations
 

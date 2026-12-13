@@ -1,7 +1,8 @@
 #!/bin/sh
-# コミットする内容に合わせて、次の 2 つを行う。
-#   1. 統合の JavaScript ノードのテストを、ステージした内容に対して実行する。通らなければ、コミットを止める。
-#   2. 統合の文書(integration-docs/)を作り直し、同じコミットに含める。
+# コミットする内容に合わせて、次の 3 つを行う。
+#   1. ステージした統合の JSON に、lastModifierEmail などが残っていないかを調べる。残っていれば、コミットを止める。
+#   2. 統合の JavaScript ノードのテストを、ステージした内容に対して実行する。通らなければ、コミットを止める。
+#   3. 統合の文書(integration-docs/)を作り直し、同じコミットに含める。
 # 有効にする方法(クローンごとに 1 回): git config core.hooksPath .githooks
 
 # 統合、テスト、テストの仕組み、文書、生成スクリプトのどれも変わらないコミットでは、何もしない。
@@ -14,7 +15,15 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-# 1. 統合のテスト(コミットに関係する統合だけ)。
+# 1. 公開してはいけない値の検査。
+if ! git diff --cached --quiet -- integrations; then
+  if ! node scripts/check-personal-info.mjs --staged; then
+    echo "pre-commit: 統合の JSON を公開できる状態ではないため、コミットを止めました。上の出力を確認してください。" >&2
+    exit 1
+  fi
+fi
+
+# 2. 統合のテスト(コミットに関係する統合だけ)。
 if ! git diff --cached --quiet -- integrations integration-tests scripts/lib scripts/test-integrations.mjs; then
   if ! node scripts/test-integrations.mjs --staged; then
     {
@@ -26,7 +35,7 @@ if ! git diff --cached --quiet -- integrations integration-tests scripts/lib scr
   fi
 fi
 
-# 2. 統合の文書。
+# 3. 統合の文書。
 if git diff --cached --quiet -- integrations integration-docs scripts/generate-integration-docs.mjs; then
   exit 0
 fi
