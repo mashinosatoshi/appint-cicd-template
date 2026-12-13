@@ -3,7 +3,8 @@
 #   1. main への直接の push を拒否する。
 #      GitHub 側のブランチ保護の補助。ブランチ保護を使えないプラン(GitHub Free の非公開リポジトリなど)でも、手元の Git で防げる。
 #      変更は、ブランチを push し、GitHub でプルリクエストを作ってマージする。
-#   2. push するブランチの内容に対して、すべての統合のテストを実行する。通らなければ、push を止める。
+#   2. push するブランチの内容に対して、公開してはいけない値の検査と、すべての統合のテストを実行する。通らなければ、push を止める。
+#      調べるのは先端の内容だけで、途中のコミットは調べない。
 # 有効にする方法(クローンごとに 1 回): git config core.hooksPath .githooks
 
 # 標準入力に「<ローカルの ref> <ローカルの SHA> <送り先の ref> <送り先の SHA>」が 1 行ずつ渡される。
@@ -42,7 +43,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     echo "pre-push: $local_ref の内容を取り出せませんでした。" >&2
     exit 1
   fi
-  # テストの仕組みがない古いコミットは、検査しない。
+  # 検査やテストの仕組みがない古いコミットは、その検査をしない。
+  if [ -f "$temp/scripts/check-personal-info.mjs" ]; then
+    if ! (cd "$temp" && node scripts/check-personal-info.mjs </dev/null); then
+      echo "pre-push: $local_ref の統合の JSON を公開できる状態ではないため、push を止めました。上の出力を確認してください。" >&2
+      exit 1
+    fi
+  fi
   if [ -f "$temp/scripts/test-integrations.mjs" ]; then
     echo "pre-push: $local_ref の統合のテストを実行します"
     if ! (cd "$temp" && node scripts/test-integrations.mjs </dev/null); then

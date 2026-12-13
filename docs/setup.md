@@ -31,7 +31,14 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 - **Require status checks to pass**: `Validate`、`Plan`、`Staging`、`Production draft`
 - **Require branches to be up to date before merging**
 
-`Production draft` が承認待ちの間は、マージできません。統合を変更していないプルリクエストでは、`Staging` と `Production draft` はスキップされ、必須チェックを満たします。
+`Production draft` が承認待ちの間は、マージできません。
+
+スキップされたジョブは、必須チェックを満たします。次のプルリクエストは、承認ボタンなしでマージできます。
+
+- `integrations/*.json` を追加も変更もしないもの（`Staging` と `Production draft` がスキップされる）
+- フォークからのもの（`Plan` 以降がすべてスキップされる）。統合を変えていた場合は、マージ後の `Publish` が失敗し、本番には公開されません。
+
+どちらの場合も、マージした `scripts/` やワークフローは、その後の `main` の実行で本番の権限を使います。内容を読んでからマージしてください。複数人で運用する場合は、`.github/CODEOWNERS` で `.github/`、`.githooks/`、`scripts/` の担当者を決め、ルールセットの **Require review from Code Owners** を有効にします。
 
 ## 2. ドライランで流れを試す
 
@@ -67,11 +74,13 @@ gcloud services enable integrations.googleapis.com iamcredentials.googleapis.com
 ### 3.2 Workload Identity のプールとプロバイダを作る
 
 ```sh
-gcloud iam workload-identity-pools create github --project=PROD_PROJECT_ID --location=global --display-name="GitHub Actions"
-gcloud iam workload-identity-pools providers create-oidc appint-deploy --project=PROD_PROJECT_ID --location=global --workload-identity-pool=github --issuer-uri="https://token.actions.githubusercontent.com" --attribute-mapping="google.subject=assertion.sub,attribute.environment=assertion.environment" --attribute-condition="assertion.repository=='OWNER/REPO' && assertion.environment in ['staging','production-approval','production']"
+gcloud iam workload-identity-pools create appint-github --project=PROD_PROJECT_ID --location=global --display-name="GitHub Actions"
+gcloud iam workload-identity-pools providers create-oidc appint-deploy --project=PROD_PROJECT_ID --location=global --workload-identity-pool=appint-github --issuer-uri="https://token.actions.githubusercontent.com" --attribute-mapping="google.subject=assertion.sub,attribute.environment=assertion.environment" --attribute-condition="assertion.repository=='OWNER/REPO' && assertion.environment in ['staging','production-approval','production']"
 ```
 
 指定したリポジトリの、3 つの環境のジョブだけを受け付けます。**この条件は省略しないでください。**
+
+**プールは、このリポジトリ専用にしてください。** 次の 3.3 で `principalSet://` に与える権限は、プロバイダではなく、プール全体に効きます。同じプールに別のリポジトリ用のプロバイダを足すと、属性の割り当て方によっては、そのリポジトリからも本番のサービスアカウントを使えるようになります。`appint-github` がすでにある場合は、別の名前にして、以降のコマンドと変数の値も合わせて変えます。
 
 ### 3.3 サービスアカウントを作り、環境ごとに使えるものを分ける
 
@@ -82,9 +91,9 @@ gcloud iam service-accounts create appint-production --project=PROD_PROJECT_ID
 gcloud projects add-iam-policy-binding STG_PROJECT_ID --member="serviceAccount:appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com" --role="roles/integrations.integrationEditor"
 gcloud projects add-iam-policy-binding PROD_PROJECT_ID --member="serviceAccount:appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com" --role="roles/integrations.integrationEditor"
 
-gcloud iam service-accounts add-iam-policy-binding appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com --project=STG_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.environment/staging"
-gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com --project=PROD_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.environment/production-approval"
-gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com --project=PROD_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.environment/production"
+gcloud iam service-accounts add-iam-policy-binding appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com --project=STG_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/attribute.environment/staging"
+gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com --project=PROD_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/attribute.environment/production-approval"
+gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com --project=PROD_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/attribute.environment/production"
 ```
 
 ## 4. GitHub の変数を登録する
@@ -93,7 +102,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 | 名前 | 値 |
 |---|---|
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/appint-deploy` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/providers/appint-deploy` |
 | `GCP_REGION` | リージョン（例: `asia-northeast1`） |
 
 環境の変数（**Settings** → **Environments** → 環境 → **Environment variables**）:
@@ -106,6 +115,8 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 `GCP_WORKLOAD_IDENTITY_PROVIDER` も `DRY_RUN` もない間は、反映するジョブはすべてスキップされます。
 
+**公開リポジトリでは、ここで登録した値が実行ログに出ます。** プロジェクト ID、プロジェクト番号（`GCP_WORKLOAD_IDENTITY_PROVIDER` の一部）、サービスアカウントのメールアドレスは、認証情報ではありませんが、誰でも読めるようになります。伏せたい場合は、シークレットに登録して、ワークフローの `vars.` を `secrets.` に書き換えます。ただし、`Plan` の `if` ではシークレットを参照できないため、そこで見ている `GCP_WORKLOAD_IDENTITY_PROVIDER` は、設定済みかを表す別の変数に置き換えてください。
+
 ## 5. 初回の反映
 
 1. `DRY_RUN` を削除します。
@@ -116,6 +127,8 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 - **統合を変更する:** JSON を直接編集するか、コンソールで編集して **Download** した JSON で置き換え、プルリクエストを作ります。**リポジトリの JSON を正とします。**
 - ダウンロードした JSON には、**メールアドレスや、環境を特定できる値が入ることがあります。** コミットの前に、`name`、`lockHolder`、`lastModifierEmail` を削除してください。
+  - 残っていると、フックと Validate で失敗します。ほかの場所のメールアドレスは、警告します（`example.com` などの例示用は除く）。
+  - フックを有効にしていないと、Validate で気づいた時点では、すでに push されて公開されています。その場合は、ファイルを直すだけでは履歴に残ります。
 - **元に戻す:** すぐ戻すには、コンソールの **Versions** で以前の版を公開します。リポジトリも戻すには、`git revert` をプルリクエストにします。
 - **本番の公開をやり直す:** `main` で手動実行します。承認からやり直しになります。
 

@@ -60,7 +60,7 @@ const content = `import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadScriptTask } from '../scripts/lib/load-script-task.mjs';
 
-// ${name} の JavaScript ノードのテスト。書き方は README の「統合のテスト」を参照。
+// ${name} の JavaScript ノードのテスト。書き方は README の「単体テスト」を参照。
 // run(入力) は、ノードが event.setParameter で書いた変数を { 変数名: 値 } で返す。ノードが投げた例外は、そのまま投げ直す。
 // test.todo を、実際のテストに置き換える。すべてのノードが 1 回以上実行されるまで、ゲートは通らない。
 
