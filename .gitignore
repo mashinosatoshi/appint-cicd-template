@@ -2,3 +2,14 @@
 node_modules/
 .DS_Store
 Thumbs.db
+
+# Terraform: 状態と変数のファイルには、環境を特定できる値や秘密の値が入るので、コミットしない。
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash.log
+# 手で作ったものを取り込む指定には、プロジェクト ID が入る。
+imports.tf

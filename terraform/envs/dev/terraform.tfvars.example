@@ -1,0 +1,20 @@
+# terraform.tfvars にコピーして、自分の値にする。terraform.tfvars はコミットしない(.gitignore 済み)。
+
+project_id = "DEV_PROJECT_ID"
+region     = "asia-northeast1"
+
+# 定義(../../common、../../integrations)にある名前ごとに、この環境の値を書く。
+#
+# auth_values = {
+#   "example-oauth" = { client_id = "EXAMPLE_CLIENT_ID" }
+# }
+#
+# connection_values = {
+#   "example-pubsub" = {
+#     config_strings = { project_id = "DEV_PROJECT_ID", topic_id = "example-topic" }
+#   }
+# }
+
+# 認証プロファイルの秘密の値は、このファイルに書かず、secrets.auto.tfvars に分ける(コミットしない)。
+#
+# auth_secrets = { "example-oauth" = "..." }

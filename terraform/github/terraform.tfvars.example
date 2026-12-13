@@ -1,0 +1,6 @@
+# terraform.tfvars にコピーして、自分の値にする。terraform.tfvars はコミットしない(.gitignore 済み)。
+
+github_repository     = "OWNER/REPO"
+staging_project_id    = "STG_PROJECT_ID"
+production_project_id = "PROD_PROJECT_ID"
+region                = "asia-northeast1"
