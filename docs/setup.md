@@ -14,9 +14,14 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 ## 1. GitHub の設定
 
-**無料プランで承認の流れを使うには、リポジトリを公開（Public）にします。** 無料プランの非公開リポジトリでは、`production-approval` の必須レビュアー（承認ボタン）を設定できず、ルールセットも適用されません。必須レビュアーは、GitHub Pro と Team でも公開リポジトリでしか使えません。非公開のまま承認の流れを使うには、GitHub Enterprise が必要です。
+承認の方法は 2 つあります。リポジトリの公開範囲とプランで選びます。
 
-公開の切り替えは、**Settings** → **General** → **Danger Zone** → **Change repository visibility** です。公開すると、コード、コミット履歴、実行ログを誰でも読めます。切り替える前に、業務の統合や社内の情報が含まれていないことを確認してください。
+| リポジトリ | 承認の方法 | 手順 |
+|---|---|---|
+| 公開、または GitHub Enterprise の非公開 | 承認ボタン | 1.1 と 1.2 |
+| 非公開（無料、Pro、Team） | ワークフローの手動実行 | [1.3](#13-手動実行で承認する) |
+
+承認ボタン（`production-approval` の必須レビュアー）は、無料、Pro、Team では公開リポジトリでしか使えません。公開への切り替えは、**Settings** → **General** → **Danger Zone** → **Change repository visibility** です。公開すると、コード、コミット履歴、実行ログを誰でも読めます。切り替える前に、業務の統合や社内の情報が含まれていないことを確認してください。
 
 ### 1.1 環境を作る
 
@@ -51,13 +56,35 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 どちらの場合も、マージした `scripts/` やワークフローは、その後の `main` の実行で本番の権限を使います。内容を読んでからマージしてください。複数人で運用する場合は、`.github/CODEOWNERS` で `.github/`、`.githooks/`、`scripts/` の担当者を決め、ルールセットの **Require review from Code Owners** を有効にします。
 
+### 1.3 手動実行で承認する
+
+非公開のリポジトリでは、承認ボタンの代わりに、ワークフローの手動実行を承認にできます。
+
+**Settings** → **Secrets and variables** → **Actions** → **Variables** の **Repository variables** で、`MANUAL_APPROVAL` に `true` を登録します。無料プランでは、1.1 の環境と 1.2 の保護は設定できないので、不要です。GitHub Pro と Team では、必須レビュアーを除いて設定できるので、設定してください。
+
+流れは次のとおりです。
+
+1. プルリクエストを作ると、ステージングへの反映とテストまで動きます。`Production draft` はスキップされます。
+2. 内容を確認したら、**Actions** → **Integrations** → **Run workflow** の **Use workflow from** で、プルリクエストのブランチを選んで実行します。これが承認です。ステージングのテストをもう一度行い、本番に非公開で版を作ります。
+3. `Production draft` が成功したら、マージします。`Publish` が、2 で作った版を公開します。
+
+2 を忘れてマージした場合や、2 の後で内容が変わった場合は、`Publish` が失敗し、何も公開されません（ドライランではこの確認をしないので、成功します）。ブランチが `main` より古い場合は、2 の前に **Update branch** で追いつかせます。
+
+**承認ボタンより、守りが弱くなります。**
+
+- **書き込み権限のある人は、誰でも本番の権限を使えます。** ブランチのワークフローやスクリプトを書き換えて実行できるためです。信頼できる人だけが書き込めるリポジトリで使ってください。
+- 実行する前に、ワークフローと `scripts/` の変更を確認してください。そのブランチのコードが、本番の権限で動きます。
+- 無料プランでは `main` を保護できないので、直接の push や、チェックが失敗したままのマージは止まりません。
+
 ## 2. ドライランで流れを試す
 
 Google Cloud を用意する前に、承認の流れだけを試せます。
 
-1. **Settings** → **Secrets and variables** → **Actions** → **Variables** で、`DRY_RUN` に `true` を登録します。
+1. **Settings** → **Secrets and variables** → **Actions** → **Variables** の **Repository variables** で、`DRY_RUN` に `true` を登録します。
 2. 統合の JSON を変更して、プルリクエストを作ります。
-3. `Staging` の後、`Production draft` が承認待ちになります。**Review deployments** から承認します。
+3. 承認します。
+   - 承認ボタン: `Staging` の後、`Production draft` が承認待ちになります。**Review deployments** から承認します。
+   - 手動実行（[1.3](#13-手動実行で承認する)）: `Staging` が成功したら、**Run workflow** でプルリクエストのブランチを選んで実行します。
 4. マージすると、`Publish` が動きます。
 
 ドライランでは Google Cloud に接続せず、対象の統合を表示するだけです。**本番の運用を始める前に、`DRY_RUN` を削除してください。**
@@ -126,6 +153,17 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 | `production-approval` | `PROD_PROJECT_ID` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
 | `production` | `PROD_PROJECT_ID` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
 
+無料プランの非公開リポジトリでは、環境の変数を使えません。代わりに、次の名前でリポジトリの変数に登録します。
+
+| 名前 | 値 |
+|---|---|
+| `STAGING_GCP_PROJECT_ID` | `STG_PROJECT_ID` |
+| `STAGING_GCP_SERVICE_ACCOUNT` | `appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com` |
+| `PRODUCTION_GCP_PROJECT_ID` | `PROD_PROJECT_ID` |
+| `PRODUCTION_GCP_SERVICE_ACCOUNT` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
+
+3 章の認証は、ジョブの OIDC トークンに GitHub の環境名が入ることが前提です。無料プランの非公開リポジトリから、実際の Google Cloud に接続する確認はしていません。
+
 `GCP_WORKLOAD_IDENTITY_PROVIDER` も `DRY_RUN` もない間は、反映するジョブはすべてスキップされます。
 
 **公開リポジトリでは、ここで登録した値が実行ログに出ます。** プロジェクト ID、プロジェクト番号（`GCP_WORKLOAD_IDENTITY_PROVIDER` の一部）、サービスアカウントのメールアドレスは、認証情報ではありませんが、誰でも読めるようになります。伏せたい場合は、シークレットに登録して、ワークフローの `vars.` を `secrets.` に書き換えます。ただし、`Plan` の `if` ではシークレットを参照できないため、そこで見ている `GCP_WORKLOAD_IDENTITY_PROVIDER` は、設定済みかを表す別の変数に置き換えてください。
@@ -134,7 +172,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 1. `DRY_RUN` を削除します。
 2. **Actions** → **Integrations** → **Run workflow** で、`main` を指定し、`all` にチェックを入れて実行します。
-3. `Staging` の後の承認ボタンを押すと、本番への作成と公開まで進みます。
+3. `Staging` の後の承認ボタンを押すと、本番への作成と公開まで進みます。手動実行で承認する場合は、2 の実行が承認を兼ねるので、公開まで止まらずに進みます。
 
 ## 6. 日常の運用
 
@@ -143,7 +181,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
   - 残っていると、フックと Validate で失敗します。ほかの場所のメールアドレスは、警告します（`example.com` などの例示用は除く）。
   - フックを有効にしていないと、Validate で気づいた時点では、すでに push されて公開されています。その場合は、ファイルを直すだけでは履歴に残ります。
 - **元に戻す:** すぐ戻すには、コンソールの **Versions** で以前の版を公開します。リポジトリも戻すには、`git revert` をプルリクエストにします。
-- **本番の公開をやり直す:** `main` で手動実行します。承認からやり直しになります。
+- **本番の公開をやり直す:** `main` で手動実行します。承認からやり直しになります（手動実行で承認する場合は、この実行が承認を兼ねます）。
 
 ## 7. つまずきやすい点
 
@@ -152,7 +190,8 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 | `Publish` が「承認して作った版がありません」で失敗する | 承認せずにマージしたか、承認の後で `main` の同じ統合が変わった。`main` で手動実行する |
 | アップロードが 403（`... is currently locked by ...`）で失敗する | コンソールで下書きを開いたままで、編集ロックが残っている。下書きを閉じるか破棄して、再実行する |
 | テストケースが `FAILED` になる | API は理由を返さない。コンソールで、下書きのテストケース（`case-1` など）を実行して確認する |
-| 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない。無料プランの非公開リポジトリでは設定できない（[1 章](#1-github-の設定)） |
+| 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない。無料、Pro、Team の非公開リポジトリでは設定できないので、[手動実行で承認する](#13-手動実行で承認する) |
+| ブランチで手動実行しても、ジョブがスキップされる | `MANUAL_APPROVAL` がリポジトリの変数にない |
 
 ## 参考資料
 
