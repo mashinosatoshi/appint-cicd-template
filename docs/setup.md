@@ -53,6 +53,8 @@ Google Cloud を用意する前に、承認の流れだけを試せます。
 
 ## 3. Google Cloud の準備
 
+この章の作業は、[Terraform](../terraform/README.md) でもできます。Terraform を使う場合は、この章の代わりに、そちらの手順を実行します。
+
 次の記号を、自分の値に置き換えます。
 
 | 記号 | 内容 |

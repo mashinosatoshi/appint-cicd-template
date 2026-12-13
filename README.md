@@ -33,7 +33,7 @@ flowchart TD
 - **鍵ファイルを使わない:** Workload Identity Federation で認証し、GitHub の環境ごとに使える権限を分けます。
 - **レビュー用の文書を自動で作る:** 統合の JSON から、変数、フロー図（Mermaid）、ノードの設定、コードをまとめます。
 
-外部のパッケージは使いません（`npm install` は不要です）。
+外部のパッケージは使いません（`npm install` は不要です）。Google Cloud の準備には、任意で [Terraform](terraform/README.md) を使えます。
 
 ## 構成
 
@@ -44,6 +44,7 @@ flowchart TD
 | [integration-e2e/](integration-e2e/) | ステージングと本番で実行する E2E テストの定義 |
 | [integration-docs/](integration-docs/) | 統合ごとの文書（自動生成） |
 | [scripts/](scripts/) | 検証、テスト、反映のスクリプト |
+| [terraform/](terraform/) | Google Cloud の準備（任意） |
 | [.githooks/](.githooks/) | コミット時と push 時に検査するフック |
 | [.github/workflows/integrations.yml](.github/workflows/integrations.yml) | ワークフロー |
 | [docs/setup.md](docs/setup.md) | GitHub と Google Cloud の設定手順 |
@@ -142,7 +143,7 @@ test('12 と 18 の最大公約数は 6', () => {
 - ステージングは 1 つです。プルリクエストを複数開くと、後から反映した内容になります。
 - 呼び出される側の統合だけを変更した場合、呼び出す側の E2E は実行されません。
 - JSON を削除しても、Application Integration 側の統合は削除されません。
-- 認証プロファイルとコネクタは、統合の JSON に含まれません。ステージングと本番のそれぞれに、同じ名前で用意します。
+- 認証プロファイルとコネクタは、統合の JSON に含まれません。ステージングと本番のそれぞれに、同じ名前で用意します（[Terraform](terraform/README.md) でも作れます）。
 
 ## セキュリティ
 
