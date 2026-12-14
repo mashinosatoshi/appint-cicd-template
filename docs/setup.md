@@ -30,7 +30,7 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 - `production-approval`: **Required reviewers** に承認する人を追加します。1 人で運用する場合は、**Prevent self-review** を無効のままにします。
 - `production`: **Deployment branches and tags** で **Selected branches and tags** を選び、`main` を追加します。
 
-> **環境を作り忘れないでください。** ワークフローが存在しない環境を参照すると、保護のない環境が自動で作られ、承認なしで進みます。
+> **環境を作り忘れないでください。** ワークフローが存在しない環境を参照すると、保護のない環境が自動で作られ、承認なしで進みます。ドライラン（2 章）の実行で、すでに作られていることもあります。その場合は、その環境に保護の設定を足してください。
 
 ### 1.2 `main` を保護する
 
@@ -78,16 +78,17 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 ## 2. ドライランで流れを試す
 
-Google Cloud を用意する前に、承認の流れだけを試せます。
+Google Cloud を用意する前に、承認の流れだけを試せます。**`GCP_WORKLOAD_IDENTITY_PROVIDER`（4 章）を登録するまでは、自動でドライランになります。** ドライランのための設定は要りません。
 
-1. **Settings** → **Secrets and variables** → **Actions** → **Variables** の **Repository variables** で、`DRY_RUN` に `true` を登録します。
-2. 統合の JSON を変更して、プルリクエストを作ります。
-3. 承認します。
+1. 統合の JSON を変更して、プルリクエストを作ります。
+2. 承認します。
    - 承認ボタン: `Staging` の後、`Production draft` が承認待ちになります。**Review deployments** から承認します。
    - 手動実行（[1.3](#13-手動実行で承認する)）: `Staging` が成功したら、**Run workflow** でプルリクエストのブランチを選んで実行します。
-4. マージすると、`Publish` が動きます。
+3. マージすると、`Publish` が動きます。
 
-ドライランでは Google Cloud に接続せず、対象の統合を表示するだけです。**本番の運用を始める前に、`DRY_RUN` を削除してください。**
+ドライランでは Google Cloud に接続せず、対象の統合を表示するだけです。**ジョブが成功しても、何も反映していません。**
+
+認証先を登録した後で、一時的にドライランにするには、**Settings** → **Secrets and variables** → **Actions** → **Variables** の **Repository variables** で、`DRY_RUN` に `true` を登録します。本番の運用を始める前に、削除してください。
 
 ## 3. Google Cloud の準備
 
@@ -164,13 +165,13 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 3 章の認証は、ジョブの OIDC トークンに GitHub の環境名が入ることが前提です。無料プランの非公開リポジトリから、実際の Google Cloud に接続する確認はしていません。
 
-`GCP_WORKLOAD_IDENTITY_PROVIDER` も `DRY_RUN` もない間は、反映するジョブはすべてスキップされます。
+`GCP_WORKLOAD_IDENTITY_PROVIDER` がない間は、ドライランになります。登録すると Google Cloud に接続するようになり、プロジェクト ID やサービスアカウントが足りないジョブは失敗します。**`GCP_WORKLOAD_IDENTITY_PROVIDER` は、ほかの変数を登録してから、最後に登録してください。**
 
-**公開リポジトリでは、ここで登録した値が実行ログに出ます。** プロジェクト ID、プロジェクト番号（`GCP_WORKLOAD_IDENTITY_PROVIDER` の一部）、サービスアカウントのメールアドレスは、認証情報ではありませんが、誰でも読めるようになります。伏せたい場合は、シークレットに登録して、ワークフローの `vars.` を `secrets.` に書き換えます。ただし、`Plan` の `if` ではシークレットを参照できないため、そこで見ている `GCP_WORKLOAD_IDENTITY_PROVIDER` は、設定済みかを表す別の変数に置き換えてください。
+**公開リポジトリでは、ここで登録した値が実行ログに出ます。** プロジェクト ID、プロジェクト番号（`GCP_WORKLOAD_IDENTITY_PROVIDER` の一部）、サービスアカウントのメールアドレスは、認証情報ではありませんが、誰でも読めるようになります。伏せたい場合は、シークレットに登録して、ワークフローの `vars.` を `secrets.` に書き換えます。
 
 ## 5. 初回の反映
 
-1. `DRY_RUN` を削除します。
+1. `DRY_RUN` を登録している場合は、削除します。
 2. **Actions** → **Integrations** → **Run workflow** で、`main` を指定し、`all` にチェックを入れて実行します。
 3. `Staging` の後の承認ボタンを押すと、本番への作成と公開まで進みます。手動実行で承認する場合は、2 の実行が承認を兼ねるので、公開まで止まらずに進みます。
 
@@ -192,6 +193,8 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 | テストケースが `FAILED` になる | API は理由を返さない。コンソールで、下書きのテストケース（`case-1` など）を実行して確認する |
 | 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない。無料、Pro、Team の非公開リポジトリでは設定できないので、[手動実行で承認する](#13-手動実行で承認する) |
 | ブランチで手動実行しても、ジョブがスキップされる | `MANUAL_APPROVAL` がリポジトリの変数にない |
+| ジョブは成功するのに、Google Cloud に何も反映されない | ドライランになっている。`GCP_WORKLOAD_IDENTITY_PROVIDER` がリポジトリの変数にないか、`DRY_RUN` が `true` |
+| 認証のステップか、`GCP_PROJECT_ID` の不足で失敗する | `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録したが、環境ごとの値が足りない。4 章の変数を確認する |
 
 ## 参考資料
 

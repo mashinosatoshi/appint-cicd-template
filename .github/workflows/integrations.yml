@@ -3,6 +3,7 @@ name: Integrations
 # PR          : 検証 → ステージングに反映して E2E テスト → 承認ボタン → 本番に非公開で版を作成
 # main へのマージ: 承認して作った版を公開
 # 手動実行(main): 上のすべてを続けて実行する(初回や、やり直しに使う)
+# 変数 GCP_WORKLOAD_IDENTITY_PROVIDER が未登録の間は、ドライラン(Google Cloud に接続しない)になる
 # 変数 MANUAL_APPROVAL が true の場合(承認ボタンを使えない非公開のリポジトリ向け):
 #   PR はステージングまで。PR のブランチで手動実行することを承認とし、本番に非公開で版を作成する
 # 必要な設定は docs/setup.md を参照。
@@ -22,6 +23,10 @@ on:
         default: false
 
 permissions: {}
+
+env:
+  # Google Cloud の認証先が未登録なら、ドライランにする。登録した後も、変数 DRY_RUN が true ならドライランにする。
+  DRY_RUN: ${{ (vars.GCP_WORKLOAD_IDENTITY_PROVIDER == '' || vars.DRY_RUN == 'true') && 'true' || 'false' }}
 
 # 同じ PR に新しい push があれば、前の実行(承認待ちを含む)を取り消す。main の実行は取り消さない。
 concurrency:
@@ -59,12 +64,11 @@ jobs:
   plan:
     name: Plan
     needs: validate
-    # Google Cloud が未設定の間と、フォークからの PR では、反映するジョブをすべてスキップする。
+    # フォークからの PR では、反映するジョブをすべてスキップする。
     if: >-
-      (vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' || vars.DRY_RUN == 'true') &&
-      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && vars.MANUAL_APPROVAL == 'true'))
+      (github.event_name == 'workflow_dispatch' && vars.MANUAL_APPROVAL == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -138,7 +142,7 @@ jobs:
 
       - name: Authenticate to Google Cloud
         id: auth
-        if: vars.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -147,7 +151,6 @@ jobs:
 
       - name: Deploy to staging and run E2E tests
         env:
-          DRY_RUN: ${{ vars.DRY_RUN }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || vars.STAGING_GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
@@ -177,7 +180,7 @@ jobs:
 
       - name: Authenticate to Google Cloud
         id: auth
-        if: vars.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -186,7 +189,6 @@ jobs:
 
       - name: Create unpublished production versions
         env:
-          DRY_RUN: ${{ vars.DRY_RUN }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || vars.PRODUCTION_GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
@@ -217,7 +219,7 @@ jobs:
 
       - name: Authenticate to Google Cloud
         id: auth
-        if: vars.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -226,7 +228,6 @@ jobs:
 
       - name: Publish the approved versions
         env:
-          DRY_RUN: ${{ vars.DRY_RUN }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || vars.PRODUCTION_GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}

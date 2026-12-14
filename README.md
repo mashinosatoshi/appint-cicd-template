@@ -74,7 +74,7 @@ flowchart TD
    node scripts/check-terraform-refs.mjs                 # Terraform の定義の書き忘れ
    ```
 
-4. [設定手順](docs/setup.md) に従って設定します。Google Cloud を用意する前でも、ドライランで承認の流れを試せます。
+4. [設定手順](docs/setup.md) に従って設定します。Google Cloud の認証先を登録するまでは自動でドライランになるので、用意する前でも承認の流れを試せます。
 
 ## 単体テスト
 
