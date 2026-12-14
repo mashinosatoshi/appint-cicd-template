@@ -161,6 +161,18 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 ## 4. GitHub の変数を登録する
 
+ワークフローが読む変数は、次のとおりです。登録が必要なシークレットはありません。
+
+| 変数 | 登録先 | 必要になる場面 |
+|---|---|---|
+| `GCP_WORKLOAD_IDENTITY_PROVIDER`、`GCP_REGION` | リポジトリの変数 | Google Cloud に接続する |
+| `GCP_PROJECT_ID`、`GCP_SERVICE_ACCOUNT` | 環境の変数 | Google Cloud に接続する（無料プランの非公開リポジトリを除く） |
+| `STAGING_GCP_PROJECT_ID`、`STAGING_GCP_SERVICE_ACCOUNT`、`PRODUCTION_GCP_PROJECT_ID`、`PRODUCTION_GCP_SERVICE_ACCOUNT` | リポジトリの変数 | 無料プランの非公開リポジトリで接続する |
+| `MANUAL_APPROVAL` | リポジトリの変数 | 手動実行で承認する（[1.3](#13-手動実行で承認する)） |
+| `DRY_RUN` | リポジトリの変数 | 接続を設定した後で、一時的にドライランにする（[2 章](#2-ドライランで流れを試す)） |
+
+**`GCP_PROJECT_ID` と `GCP_SERVICE_ACCOUNT` は、リポジトリの変数に登録しないでください。** 環境の変数がない場合に、すべての環境で同じ値が使われ、`STAGING_` や `PRODUCTION_` で始まる変数よりも優先されます。
+
 リポジトリの変数（**Settings** → **Secrets and variables** → **Actions** → **Variables**）:
 
 | 名前 | 値 |
