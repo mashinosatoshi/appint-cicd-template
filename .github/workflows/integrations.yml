@@ -4,6 +4,7 @@ name: Integrations
 # main へのマージ: 承認して作った版を公開
 # 手動実行(main): 上のすべてを続けて実行する(初回や、やり直しに使う)
 # 変数 GCP_WORKLOAD_IDENTITY_PROVIDER が未登録の間は、ドライラン(Google Cloud に接続しない)になる
+# 接続先の値(GCP_ を含むもの)は、Variables と Secrets のどちらか片方に登録する
 # 変数 MANUAL_APPROVAL が true の場合(承認ボタンを使えない非公開のリポジトリ向け):
 #   PR はステージングまで。PR のブランチで手動実行することを承認とし、本番に非公開で版を作成する
 # 必要な設定は docs/setup.md を参照。
@@ -26,7 +27,8 @@ permissions: {}
 
 env:
   # Google Cloud の認証先が未登録なら、ドライランにする。登録した後も、変数 DRY_RUN が true ならドライランにする。
-  DRY_RUN: ${{ (vars.GCP_WORKLOAD_IDENTITY_PROVIDER == '' || vars.DRY_RUN == 'true') && 'true' || 'false' }}
+  # 認証先はリポジトリに登録する(環境に登録した値は、ここでは読めない)。
+  DRY_RUN: ${{ ((vars.GCP_WORKLOAD_IDENTITY_PROVIDER == '' && secrets.GCP_WORKLOAD_IDENTITY_PROVIDER == '') || vars.DRY_RUN == 'true') && 'true' || 'false' }}
 
 # 同じ PR に新しい push があれば、前の実行(承認待ちを含む)を取り消す。main の実行は取り消さない。
 concurrency:
@@ -140,19 +142,35 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check connection settings
+        env:
+          SECRET_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          # 値は渡さず、Variables と Secrets の両方にある名前だけを並べる。
+          DUPLICATED: >-
+            ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && secrets.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && 'GCP_WORKLOAD_IDENTITY_PROVIDER' || '' }}
+            ${{ vars.GCP_REGION != '' && secrets.GCP_REGION != '' && 'GCP_REGION' || '' }}
+            ${{ vars.GCP_PROJECT_ID != '' && secrets.GCP_PROJECT_ID != '' && 'GCP_PROJECT_ID' || '' }}
+            ${{ vars.GCP_SERVICE_ACCOUNT != '' && secrets.GCP_SERVICE_ACCOUNT != '' && 'GCP_SERVICE_ACCOUNT' || '' }}
+            ${{ vars.STAGING_GCP_PROJECT_ID != '' && secrets.STAGING_GCP_PROJECT_ID != '' && 'STAGING_GCP_PROJECT_ID' || '' }}
+            ${{ vars.STAGING_GCP_SERVICE_ACCOUNT != '' && secrets.STAGING_GCP_SERVICE_ACCOUNT != '' && 'STAGING_GCP_SERVICE_ACCOUNT' || '' }}
+        run: bash scripts/check-connection-settings.sh
+
       - name: Authenticate to Google Cloud
         id: auth
         if: env.DRY_RUN != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT || vars.STAGING_GCP_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT || secrets.STAGING_GCP_SERVICE_ACCOUNT || vars.STAGING_GCP_SERVICE_ACCOUNT }}
           token_format: access_token
+          # アクセストークンだけを使う。プロジェクト ID などを、後のステップの環境変数(ログに出る)に書き出さない。
+          create_credentials_file: false
+          export_environment_variables: false
 
       - name: Deploy to staging and run E2E tests
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || vars.STAGING_GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID || secrets.STAGING_GCP_PROJECT_ID || vars.STAGING_GCP_PROJECT_ID }}
+          GCP_REGION: ${{ secrets.GCP_REGION || vars.GCP_REGION }}
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           FILES: ${{ needs.plan.outputs.files }}
         run: |
@@ -178,19 +196,35 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check connection settings
+        env:
+          SECRET_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          # 値は渡さず、Variables と Secrets の両方にある名前だけを並べる。
+          DUPLICATED: >-
+            ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && secrets.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && 'GCP_WORKLOAD_IDENTITY_PROVIDER' || '' }}
+            ${{ vars.GCP_REGION != '' && secrets.GCP_REGION != '' && 'GCP_REGION' || '' }}
+            ${{ vars.GCP_PROJECT_ID != '' && secrets.GCP_PROJECT_ID != '' && 'GCP_PROJECT_ID' || '' }}
+            ${{ vars.GCP_SERVICE_ACCOUNT != '' && secrets.GCP_SERVICE_ACCOUNT != '' && 'GCP_SERVICE_ACCOUNT' || '' }}
+            ${{ vars.PRODUCTION_GCP_PROJECT_ID != '' && secrets.PRODUCTION_GCP_PROJECT_ID != '' && 'PRODUCTION_GCP_PROJECT_ID' || '' }}
+            ${{ vars.PRODUCTION_GCP_SERVICE_ACCOUNT != '' && secrets.PRODUCTION_GCP_SERVICE_ACCOUNT != '' && 'PRODUCTION_GCP_SERVICE_ACCOUNT' || '' }}
+        run: bash scripts/check-connection-settings.sh
+
       - name: Authenticate to Google Cloud
         id: auth
         if: env.DRY_RUN != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT || vars.PRODUCTION_GCP_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT || secrets.PRODUCTION_GCP_SERVICE_ACCOUNT || vars.PRODUCTION_GCP_SERVICE_ACCOUNT }}
           token_format: access_token
+          # アクセストークンだけを使う。プロジェクト ID などを、後のステップの環境変数(ログに出る)に書き出さない。
+          create_credentials_file: false
+          export_environment_variables: false
 
       - name: Create unpublished production versions
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || vars.PRODUCTION_GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID || secrets.PRODUCTION_GCP_PROJECT_ID || vars.PRODUCTION_GCP_PROJECT_ID }}
+          GCP_REGION: ${{ secrets.GCP_REGION || vars.GCP_REGION }}
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           FILES: ${{ needs.plan.outputs.files }}
         run: |
@@ -217,19 +251,35 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check connection settings
+        env:
+          SECRET_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          # 値は渡さず、Variables と Secrets の両方にある名前だけを並べる。
+          DUPLICATED: >-
+            ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && secrets.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && 'GCP_WORKLOAD_IDENTITY_PROVIDER' || '' }}
+            ${{ vars.GCP_REGION != '' && secrets.GCP_REGION != '' && 'GCP_REGION' || '' }}
+            ${{ vars.GCP_PROJECT_ID != '' && secrets.GCP_PROJECT_ID != '' && 'GCP_PROJECT_ID' || '' }}
+            ${{ vars.GCP_SERVICE_ACCOUNT != '' && secrets.GCP_SERVICE_ACCOUNT != '' && 'GCP_SERVICE_ACCOUNT' || '' }}
+            ${{ vars.PRODUCTION_GCP_PROJECT_ID != '' && secrets.PRODUCTION_GCP_PROJECT_ID != '' && 'PRODUCTION_GCP_PROJECT_ID' || '' }}
+            ${{ vars.PRODUCTION_GCP_SERVICE_ACCOUNT != '' && secrets.PRODUCTION_GCP_SERVICE_ACCOUNT != '' && 'PRODUCTION_GCP_SERVICE_ACCOUNT' || '' }}
+        run: bash scripts/check-connection-settings.sh
+
       - name: Authenticate to Google Cloud
         id: auth
         if: env.DRY_RUN != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT || vars.PRODUCTION_GCP_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT || secrets.PRODUCTION_GCP_SERVICE_ACCOUNT || vars.PRODUCTION_GCP_SERVICE_ACCOUNT }}
           token_format: access_token
+          # アクセストークンだけを使う。プロジェクト ID などを、後のステップの環境変数(ログに出る)に書き出さない。
+          create_credentials_file: false
+          export_environment_variables: false
 
       - name: Publish the approved versions
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || vars.PRODUCTION_GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID || secrets.PRODUCTION_GCP_PROJECT_ID || vars.PRODUCTION_GCP_PROJECT_ID }}
+          GCP_REGION: ${{ secrets.GCP_REGION || vars.GCP_REGION }}
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           FILES: ${{ needs.plan.outputs.files }}
         run: |

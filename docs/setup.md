@@ -78,7 +78,7 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 ## 2. ドライランで流れを試す
 
-Google Cloud を用意する前に、承認の流れだけを試せます。**GitHub の変数 `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録するまでは、自動でドライランになります。** ドライランのための設定は要りません。この変数が何かは、[3 章](#3-google-cloud-の準備)で説明します。
+Google Cloud を用意する前に、承認の流れだけを試せます。**GitHub に `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録するまでは、自動でドライランになります。** ドライランのための設定は要りません。この値が何かは、[3 章](#3-google-cloud-の準備)で説明します。
 
 1. 統合の JSON を変更して、プルリクエストを作ります。
 2. 承認します。
@@ -100,13 +100,13 @@ GitHub Actions は、鍵ファイルを使わずに、**Workload Identity 連携
 2. Google Cloud の**プロバイダ**（認証の受付窓口）が身分証を確認し、指定したリポジトリと環境だけを通します。
 3. 通ったジョブは、サービスアカウントとして Google Cloud を操作できます。
 
-GitHub の変数 `GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、このプロバイダのリソース名です。どの窓口で認証を受けるかを指すもので、パスワードではありません。
+GitHub に登録する `GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、このプロバイダのリソース名です。どの窓口で認証を受けるかを指すもので、パスワードではありません。
 
 | 順 | 場所 | 作業 | 手順 |
 |---|---|---|---|
 | 1 | 本番のプロジェクト | プールとプロバイダを作る | 3.2 |
 | 2 | ステージングと本番のプロジェクト | サービスアカウントを作り、使える環境を決める | 3.3 |
-| 3 | GitHub のリポジトリの変数 | プロバイダのリソース名を登録する | 4 章 |
+| 3 | GitHub のリポジトリ | プロバイダのリソース名を登録する | 4 章 |
 
 次の記号を、自分の値に置き換えます。
 
@@ -161,19 +161,26 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 ## 4. GitHub の変数を登録する
 
-ワークフローが読む変数は、次のとおりです。登録が必要なシークレットはありません。
+ワークフローが読む値は、次のとおりです。
 
-| 変数 | 登録先 | 必要になる場面 |
-|---|---|---|
-| `GCP_WORKLOAD_IDENTITY_PROVIDER`、`GCP_REGION` | リポジトリの変数 | Google Cloud に接続する |
-| `GCP_PROJECT_ID`、`GCP_SERVICE_ACCOUNT` | 環境の変数 | Google Cloud に接続する（無料プランの非公開リポジトリを除く） |
-| `STAGING_GCP_PROJECT_ID`、`STAGING_GCP_SERVICE_ACCOUNT`、`PRODUCTION_GCP_PROJECT_ID`、`PRODUCTION_GCP_SERVICE_ACCOUNT` | リポジトリの変数 | 無料プランの非公開リポジトリで接続する |
-| `MANUAL_APPROVAL` | リポジトリの変数 | 手動実行で承認する（[1.3](#13-手動実行で承認する)） |
-| `DRY_RUN` | リポジトリの変数 | 接続を設定した後で、一時的にドライランにする（[2 章](#2-ドライランで流れを試す)） |
+| 名前 | 登録先 | Variables | Secrets | 必要になる場面 |
+|---|---|---|---|---|
+| `GCP_WORKLOAD_IDENTITY_PROVIDER`、`GCP_REGION` | リポジトリ | ○ | ○ | Google Cloud に接続する |
+| `GCP_PROJECT_ID`、`GCP_SERVICE_ACCOUNT` | 環境 | ○ | ○ | Google Cloud に接続する（無料プランの非公開リポジトリを除く） |
+| `STAGING_GCP_PROJECT_ID`、`STAGING_GCP_SERVICE_ACCOUNT`、`PRODUCTION_GCP_PROJECT_ID`、`PRODUCTION_GCP_SERVICE_ACCOUNT` | リポジトリ | ○ | ○ | 無料プランの非公開リポジトリで接続する |
+| `MANUAL_APPROVAL` | リポジトリ | ○ | × | 手動実行で承認する（[1.3](#13-手動実行で承認する)） |
+| `DRY_RUN` | リポジトリ | ○ | × | 接続を設定した後で、一時的にドライランにする（[2 章](#2-ドライランで流れを試す)） |
 
-**`GCP_PROJECT_ID` と `GCP_SERVICE_ACCOUNT` は、リポジトリの変数に登録しないでください。** 環境の変数がない場合に、すべての環境で同じ値が使われ、`STAGING_` や `PRODUCTION_` で始まる変数よりも優先されます。
+**接続先の値（名前に `GCP_` を含むもの）は、Variables と Secrets のどちらか片方に登録します。** 同じ名前が両方にあると、反映するジョブは、接続する前に失敗します。
 
-リポジトリの変数（**Settings** → **Secrets and variables** → **Actions** → **Variables**）:
+- **Variables:** 登録した値を画面で確認できます。実行ログにも出ます。
+- **Secrets:** 登録した値は画面で確認できません。実行ログでは `***` に置き換わります。
+
+リポジトリの値は **Settings** → **Secrets and variables** → **Actions** で、環境の値は **Settings** → **Environments** → 環境 で登録します。
+
+**`GCP_PROJECT_ID` と `GCP_SERVICE_ACCOUNT` は、リポジトリに登録しないでください。** 環境に値がない場合に、すべての環境で同じ値が使われ、`STAGING_` や `PRODUCTION_` で始まる値よりも優先されます。
+
+リポジトリの値:
 
 | 名前 | 値 |
 |---|---|
@@ -182,7 +189,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 `GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、3.2 の最後のコマンドで表示されるものです。Terraform を使った場合は、`terraform output github_variables` で表示される値を登録します。
 
-環境の変数（**Settings** → **Environments** → 環境 → **Environment variables**）:
+環境の値:
 
 | 環境 | `GCP_PROJECT_ID` | `GCP_SERVICE_ACCOUNT` |
 |---|---|---|
@@ -190,7 +197,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 | `production-approval` | `PROD_PROJECT_ID` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
 | `production` | `PROD_PROJECT_ID` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
 
-無料プランの非公開リポジトリでは、環境の変数を使えません。代わりに、次の名前でリポジトリの変数に登録します。
+無料プランの非公開リポジトリでは、環境の値を使えません。代わりに、次の名前でリポジトリに登録します。
 
 | 名前 | 値 |
 |---|---|
@@ -201,9 +208,17 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 3 章の認証は、ジョブの OIDC トークンに GitHub の環境名が入ることが前提です。無料プランの非公開リポジトリから、実際の Google Cloud に接続する確認はしていません。
 
-`GCP_WORKLOAD_IDENTITY_PROVIDER` がない間は、ドライランになります。登録すると Google Cloud に接続するようになり、プロジェクト ID やサービスアカウントが足りないジョブは失敗します。**`GCP_WORKLOAD_IDENTITY_PROVIDER` は、ほかの変数を登録してから、最後に登録してください。**
+`GCP_WORKLOAD_IDENTITY_PROVIDER` がない間は、ドライランになります。登録すると Google Cloud に接続するようになり、プロジェクト ID やサービスアカウントが足りないジョブは失敗します。**`GCP_WORKLOAD_IDENTITY_PROVIDER` は、ほかの値を登録してから、最後に登録してください。**
 
-**公開リポジトリでは、ここで登録した値が実行ログに出ます。** プロジェクト ID、プロジェクト番号（`GCP_WORKLOAD_IDENTITY_PROVIDER` の一部）、サービスアカウントのメールアドレスは、認証情報ではありませんが、誰でも読めるようになります。伏せたい場合は、シークレットに登録して、ワークフローの `vars.` を `secrets.` に書き換えます。
+### 公開リポジトリで値を伏せる
+
+**Variables に登録した値は、実行ログに出ます。** プロジェクト ID、プロジェクト番号、サービスアカウントのメールアドレスは、認証情報ではありませんが、公開リポジトリでは誰でも読めます。伏せる場合は、Secrets に登録します。ワークフローの書き換えは要りません。
+
+Secrets に登録しても、次の点に注意します。
+
+- 伏せ字は、登録した値と一致する文字列が対象で、完全には保証されません。最初の実行では、ログを確認してください。漏れても困らないプロジェクトで試すと安全です。
+- 認証先を Secrets に登録すると、含まれる本番のプロジェクト番号も伏せます。ステージングのプロジェクト番号が API のエラーに含まれる場合は、そのまま出ます。
+- 統合の JSON と、自動生成する文書は、伏せられません。コネクタを使う統合の JSON には、プロジェクト ID が含まれます。
 
 ## 5. 初回の反映
 
@@ -229,7 +244,8 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 | テストケースが `FAILED` になる | API は理由を返さない。コンソールで、下書きのテストケース（`case-1` など）を実行して確認する |
 | 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない。無料、Pro、Team の非公開リポジトリでは設定できないので、[手動実行で承認する](#13-手動実行で承認する) |
 | ブランチで手動実行しても、ジョブがスキップされる | `MANUAL_APPROVAL` がリポジトリの変数にない |
-| ジョブは成功するのに、Google Cloud に何も反映されない | ドライランになっている。`GCP_WORKLOAD_IDENTITY_PROVIDER` がリポジトリの変数にないか、`DRY_RUN` が `true` |
+| ジョブは成功するのに、Google Cloud に何も反映されない | ドライランになっている。`GCP_WORKLOAD_IDENTITY_PROVIDER` が、リポジトリの Variables にも Secrets にもないか、`DRY_RUN` が `true` |
+| 「Variables と Secrets の両方に登録されています」で失敗する | 表示された名前を、どちらか片方から削除する |
 | 認証のステップか、`GCP_PROJECT_ID` の不足で失敗する | `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録したが、環境ごとの値が足りない。4 章の変数を確認する |
 
 ## 参考資料
