@@ -78,7 +78,7 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 ## 2. ドライランで流れを試す
 
-Google Cloud を用意する前に、承認の流れだけを試せます。**`GCP_WORKLOAD_IDENTITY_PROVIDER`（4 章）を登録するまでは、自動でドライランになります。** ドライランのための設定は要りません。
+Google Cloud を用意する前に、承認の流れだけを試せます。**GitHub の変数 `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録するまでは、自動でドライランになります。** ドライランのための設定は要りません。この変数が何かは、[3 章](#3-google-cloud-の準備)で説明します。
 
 1. 統合の JSON を変更して、プルリクエストを作ります。
 2. 承認します。
@@ -94,13 +94,27 @@ Google Cloud を用意する前に、承認の流れだけを試せます。**`G
 
 この章の作業は、[Terraform](../terraform/README.md) でもできます。Terraform を使う場合は、この章の代わりに、そちらの手順を実行します。
 
+GitHub Actions は、鍵ファイルを使わずに、**Workload Identity 連携**で Google Cloud の認証を受けます。
+
+1. GitHub が、ジョブごとに、短時間だけ有効な身分証（OIDC トークン）を発行します。どのリポジトリの、どの環境のジョブかが書かれています。
+2. Google Cloud の**プロバイダ**（認証の受付窓口）が身分証を確認し、指定したリポジトリと環境だけを通します。
+3. 通ったジョブは、サービスアカウントとして Google Cloud を操作できます。
+
+GitHub の変数 `GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、このプロバイダのリソース名です。どの窓口で認証を受けるかを指すもので、パスワードではありません。
+
+| 順 | 場所 | 作業 | 手順 |
+|---|---|---|---|
+| 1 | 本番のプロジェクト | プールとプロバイダを作る | 3.2 |
+| 2 | ステージングと本番のプロジェクト | サービスアカウントを作り、使える環境を決める | 3.3 |
+| 3 | GitHub のリポジトリの変数 | プロバイダのリソース名を登録する | 4 章 |
+
 次の記号を、自分の値に置き換えます。
 
 | 記号 | 内容 |
 |---|---|
 | `STG_PROJECT_ID` | ステージング用のプロジェクト ID |
 | `PROD_PROJECT_ID` | 本番のプロジェクト ID |
-| `PROD_PROJECT_NUMBER` | 本番のプロジェクト番号（数字） |
+| `PROD_PROJECT_NUMBER` | 本番のプロジェクト番号（数字）。`gcloud projects describe PROD_PROJECT_ID --format="value(projectNumber)"` で確認できる |
 | `OWNER/REPO` | GitHub のリポジトリ |
 
 ### 3.1 Application Integration を使えるようにする
@@ -121,7 +135,15 @@ gcloud iam workload-identity-pools providers create-oidc appint-deploy --project
 
 指定したリポジトリの、3 つの環境のジョブだけを受け付けます。**この条件は省略しないでください。**
 
+`OWNER/REPO` には、ワークフローを実行するリポジトリを指定します（テンプレートから作った場合は、作ったほうのリポジトリ）。違うと、認証が通りません。
+
 **プールは、このリポジトリ専用にしてください。** 次の 3.3 で `principalSet://` に与える権限は、プロバイダではなく、プール全体に効きます。同じプールに別のリポジトリ用のプロバイダを足すと、属性の割り当て方によっては、そのリポジトリからも本番のサービスアカウントを使えるようになります。`appint-github` がすでにある場合は、別の名前にして、以降のコマンドと変数の値も合わせて変えます。
+
+作ったプロバイダのリソース名は、次のコマンドで表示します。4 章で登録する値です。
+
+```sh
+gcloud iam workload-identity-pools providers describe appint-deploy --project=PROD_PROJECT_ID --location=global --workload-identity-pool=appint-github --format="value(name)"
+```
 
 ### 3.3 サービスアカウントを作り、環境ごとに使えるものを分ける
 
@@ -145,6 +167,8 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 |---|---|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/providers/appint-deploy` |
 | `GCP_REGION` | リージョン（例: `asia-northeast1`） |
+
+`GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、3.2 の最後のコマンドで表示されるものです。Terraform を使った場合は、`terraform output github_variables` で表示される値を登録します。
 
 環境の変数（**Settings** → **Environments** → 環境 → **Environment variables**）:
 
