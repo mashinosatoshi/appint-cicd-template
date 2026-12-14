@@ -14,6 +14,15 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 ## 1. GitHub の設定
 
+承認の方法は 2 つあります。リポジトリの公開範囲とプランで選びます。
+
+| リポジトリ | 承認の方法 | 手順 |
+|---|---|---|
+| 公開、または GitHub Enterprise の非公開 | 承認ボタン | 1.1 と 1.2 |
+| 非公開（無料、Pro、Team） | ワークフローの手動実行 | [1.3](#13-手動実行で承認する) |
+
+承認ボタン（`production-approval` の必須レビュアー）は、無料、Pro、Team では公開リポジトリでしか使えません。公開への切り替えは、**Settings** → **General** → **Danger Zone** → **Change repository visibility** です。公開すると、コード、コミット履歴、実行ログを誰でも読めます。切り替える前に、業務の統合や社内の情報が含まれていないことを確認してください。
+
 ### 1.1 環境を作る
 
 **Settings** → **Environments** で、上の表の 3 つを作ります。
@@ -21,15 +30,22 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 - `production-approval`: **Required reviewers** に承認する人を追加します。1 人で運用する場合は、**Prevent self-review** を無効のままにします。
 - `production`: **Deployment branches and tags** で **Selected branches and tags** を選び、`main` を追加します。
 
-> **環境を作り忘れないでください。** ワークフローが存在しない環境を参照すると、保護のない環境が自動で作られ、承認なしで進みます。
+> **環境を作り忘れないでください。** ワークフローが存在しない環境を参照すると、保護のない環境が自動で作られ、承認なしで進みます。ドライラン（2 章）の実行で、すでに作られていることもあります。その場合は、その環境に保護の設定を足してください。
 
 ### 1.2 `main` を保護する
 
-**Settings** → **Rules** → **Rulesets** で、`main` に次を設定します。
+**Settings** → **Rulesets** → **Rulesets** で、**New ruleset** → **New branch ruleset** を選びます（画面によっては、左のメニューが **Rules** → **Rulesets** です）。次のように設定して、**Create** を押します。
 
-- **Require a pull request before merging**
-- **Require status checks to pass**: `Validate`、`Plan`、`Staging`、`Production draft`
-- **Require branches to be up to date before merging**
+| 項目 | 設定 |
+|---|---|
+| **Ruleset Name** | 任意（例: `protect-main`） |
+| **Enforcement status** | **Active**（**Disabled** のままだと適用されません） |
+| **Target branches** | **Add target** → **Include default branch** |
+
+**Branch rules** では、最初から入っているチェックを残して、次を追加します。
+
+- **Require a pull request before merging**: 1 人で運用する場合は、**Required approvals** を `0` のままにします（自分のプルリクエストは承認できないため）。
+- **Require status checks to pass**: **Add checks** にチェック名を入力して、`Validate`、`Plan`、`Staging`、`Production draft` を追加します。**Require branches to be up to date before merging** にもチェックを入れます。
 
 `Production draft` が承認待ちの間は、マージできません。
 
@@ -40,20 +56,57 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 どちらの場合も、マージした `scripts/` やワークフローは、その後の `main` の実行で本番の権限を使います。内容を読んでからマージしてください。複数人で運用する場合は、`.github/CODEOWNERS` で `.github/`、`.githooks/`、`scripts/` の担当者を決め、ルールセットの **Require review from Code Owners** を有効にします。
 
+### 1.3 手動実行で承認する
+
+非公開のリポジトリでは、承認ボタンの代わりに、ワークフローの手動実行を承認にできます。
+
+**Settings** → **Secrets and variables** → **Actions** → **Variables** の **Repository variables** で、`MANUAL_APPROVAL` に `true` を登録します。無料プランでは、1.1 の環境と 1.2 の保護は設定できないので、不要です。GitHub Pro と Team では、必須レビュアーを除いて設定できるので、設定してください。
+
+流れは次のとおりです。
+
+1. プルリクエストを作ると、ステージングへの反映とテストまで動きます。`Production draft` はスキップされます。
+2. 内容を確認したら、**Actions** → **Integrations** → **Run workflow** の **Use workflow from** で、プルリクエストのブランチを選んで実行します。これが承認です。ステージングのテストをもう一度行い、本番に非公開で版を作ります。
+3. `Production draft` が成功したら、マージします。`Publish` が、2 で作った版を公開します。
+
+2 を忘れてマージした場合や、2 の後で内容が変わった場合は、`Publish` が失敗し、何も公開されません（ドライランではこの確認をしないので、成功します）。ブランチが `main` より古い場合は、2 の前に **Update branch** で追いつかせます。
+
+**承認ボタンより、守りが弱くなります。**
+
+- **書き込み権限のある人は、誰でも本番の権限を使えます。** ブランチのワークフローやスクリプトを書き換えて実行できるためです。信頼できる人だけが書き込めるリポジトリで使ってください。
+- 実行する前に、ワークフローと `scripts/` の変更を確認してください。そのブランチのコードが、本番の権限で動きます。
+- 無料プランでは `main` を保護できないので、直接の push や、チェックが失敗したままのマージは止まりません。
+
 ## 2. ドライランで流れを試す
 
-Google Cloud を用意する前に、承認の流れだけを試せます。
+Google Cloud を用意する前に、承認の流れだけを試せます。**GitHub の変数 `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録するまでは、自動でドライランになります。** ドライランのための設定は要りません。この変数が何かは、[3 章](#3-google-cloud-の準備)で説明します。
 
-1. **Settings** → **Secrets and variables** → **Actions** → **Variables** で、`DRY_RUN` に `true` を登録します。
-2. 統合の JSON を変更して、プルリクエストを作ります。
-3. `Staging` の後、`Production draft` が承認待ちになります。**Review deployments** から承認します。
-4. マージすると、`Publish` が動きます。
+1. 統合の JSON を変更して、プルリクエストを作ります。
+2. 承認します。
+   - 承認ボタン: `Staging` の後、`Production draft` が承認待ちになります。**Review deployments** から承認します。
+   - 手動実行（[1.3](#13-手動実行で承認する)）: `Staging` が成功したら、**Run workflow** でプルリクエストのブランチを選んで実行します。
+3. マージすると、`Publish` が動きます。
 
-ドライランでは Google Cloud に接続せず、対象の統合を表示するだけです。**本番の運用を始める前に、`DRY_RUN` を削除してください。**
+ドライランでは Google Cloud に接続せず、対象の統合を表示するだけです。**ジョブが成功しても、何も反映していません。**
+
+認証先を登録した後で、一時的にドライランにするには、**Settings** → **Secrets and variables** → **Actions** → **Variables** の **Repository variables** で、`DRY_RUN` に `true` を登録します。本番の運用を始める前に、削除してください。
 
 ## 3. Google Cloud の準備
 
 この章の作業は、[Terraform](../terraform/README.md) でもできます。Terraform を使う場合は、この章の代わりに、そちらの手順を実行します。
+
+GitHub Actions は、鍵ファイルを使わずに、**Workload Identity 連携**で Google Cloud の認証を受けます。
+
+1. GitHub が、ジョブごとに、短時間だけ有効な身分証（OIDC トークン）を発行します。どのリポジトリの、どの環境のジョブかが書かれています。
+2. Google Cloud の**プロバイダ**（認証の受付窓口）が身分証を確認し、指定したリポジトリと環境だけを通します。
+3. 通ったジョブは、サービスアカウントとして Google Cloud を操作できます。
+
+GitHub の変数 `GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、このプロバイダのリソース名です。どの窓口で認証を受けるかを指すもので、パスワードではありません。
+
+| 順 | 場所 | 作業 | 手順 |
+|---|---|---|---|
+| 1 | 本番のプロジェクト | プールとプロバイダを作る | 3.2 |
+| 2 | ステージングと本番のプロジェクト | サービスアカウントを作り、使える環境を決める | 3.3 |
+| 3 | GitHub のリポジトリの変数 | プロバイダのリソース名を登録する | 4 章 |
 
 次の記号を、自分の値に置き換えます。
 
@@ -61,7 +114,7 @@ Google Cloud を用意する前に、承認の流れだけを試せます。
 |---|---|
 | `STG_PROJECT_ID` | ステージング用のプロジェクト ID |
 | `PROD_PROJECT_ID` | 本番のプロジェクト ID |
-| `PROD_PROJECT_NUMBER` | 本番のプロジェクト番号（数字） |
+| `PROD_PROJECT_NUMBER` | 本番のプロジェクト番号（数字）。`gcloud projects describe PROD_PROJECT_ID --format="value(projectNumber)"` で確認できる |
 | `OWNER/REPO` | GitHub のリポジトリ |
 
 ### 3.1 Application Integration を使えるようにする
@@ -82,7 +135,15 @@ gcloud iam workload-identity-pools providers create-oidc appint-deploy --project
 
 指定したリポジトリの、3 つの環境のジョブだけを受け付けます。**この条件は省略しないでください。**
 
+`OWNER/REPO` には、ワークフローを実行するリポジトリを指定します（テンプレートから作った場合は、作ったほうのリポジトリ）。違うと、認証が通りません。
+
 **プールは、このリポジトリ専用にしてください。** 次の 3.3 で `principalSet://` に与える権限は、プロバイダではなく、プール全体に効きます。同じプールに別のリポジトリ用のプロバイダを足すと、属性の割り当て方によっては、そのリポジトリからも本番のサービスアカウントを使えるようになります。`appint-github` がすでにある場合は、別の名前にして、以降のコマンドと変数の値も合わせて変えます。
+
+作ったプロバイダのリソース名は、次のコマンドで表示します。4 章で登録する値です。
+
+```sh
+gcloud iam workload-identity-pools providers describe appint-deploy --project=PROD_PROJECT_ID --location=global --workload-identity-pool=appint-github --format="value(name)"
+```
 
 ### 3.3 サービスアカウントを作り、環境ごとに使えるものを分ける
 
@@ -100,12 +161,26 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 ## 4. GitHub の変数を登録する
 
+ワークフローが読む変数は、次のとおりです。登録が必要なシークレットはありません。
+
+| 変数 | 登録先 | 必要になる場面 |
+|---|---|---|
+| `GCP_WORKLOAD_IDENTITY_PROVIDER`、`GCP_REGION` | リポジトリの変数 | Google Cloud に接続する |
+| `GCP_PROJECT_ID`、`GCP_SERVICE_ACCOUNT` | 環境の変数 | Google Cloud に接続する（無料プランの非公開リポジトリを除く） |
+| `STAGING_GCP_PROJECT_ID`、`STAGING_GCP_SERVICE_ACCOUNT`、`PRODUCTION_GCP_PROJECT_ID`、`PRODUCTION_GCP_SERVICE_ACCOUNT` | リポジトリの変数 | 無料プランの非公開リポジトリで接続する |
+| `MANUAL_APPROVAL` | リポジトリの変数 | 手動実行で承認する（[1.3](#13-手動実行で承認する)） |
+| `DRY_RUN` | リポジトリの変数 | 接続を設定した後で、一時的にドライランにする（[2 章](#2-ドライランで流れを試す)） |
+
+**`GCP_PROJECT_ID` と `GCP_SERVICE_ACCOUNT` は、リポジトリの変数に登録しないでください。** 環境の変数がない場合に、すべての環境で同じ値が使われ、`STAGING_` や `PRODUCTION_` で始まる変数よりも優先されます。
+
 リポジトリの変数（**Settings** → **Secrets and variables** → **Actions** → **Variables**）:
 
 | 名前 | 値 |
 |---|---|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/providers/appint-deploy` |
 | `GCP_REGION` | リージョン（例: `asia-northeast1`） |
+
+`GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、3.2 の最後のコマンドで表示されるものです。Terraform を使った場合は、`terraform output github_variables` で表示される値を登録します。
 
 環境の変数（**Settings** → **Environments** → 環境 → **Environment variables**）:
 
@@ -115,15 +190,26 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 | `production-approval` | `PROD_PROJECT_ID` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
 | `production` | `PROD_PROJECT_ID` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
 
-`GCP_WORKLOAD_IDENTITY_PROVIDER` も `DRY_RUN` もない間は、反映するジョブはすべてスキップされます。
+無料プランの非公開リポジトリでは、環境の変数を使えません。代わりに、次の名前でリポジトリの変数に登録します。
 
-**公開リポジトリでは、ここで登録した値が実行ログに出ます。** プロジェクト ID、プロジェクト番号（`GCP_WORKLOAD_IDENTITY_PROVIDER` の一部）、サービスアカウントのメールアドレスは、認証情報ではありませんが、誰でも読めるようになります。伏せたい場合は、シークレットに登録して、ワークフローの `vars.` を `secrets.` に書き換えます。ただし、`Plan` の `if` ではシークレットを参照できないため、そこで見ている `GCP_WORKLOAD_IDENTITY_PROVIDER` は、設定済みかを表す別の変数に置き換えてください。
+| 名前 | 値 |
+|---|---|
+| `STAGING_GCP_PROJECT_ID` | `STG_PROJECT_ID` |
+| `STAGING_GCP_SERVICE_ACCOUNT` | `appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com` |
+| `PRODUCTION_GCP_PROJECT_ID` | `PROD_PROJECT_ID` |
+| `PRODUCTION_GCP_SERVICE_ACCOUNT` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
+
+3 章の認証は、ジョブの OIDC トークンに GitHub の環境名が入ることが前提です。無料プランの非公開リポジトリから、実際の Google Cloud に接続する確認はしていません。
+
+`GCP_WORKLOAD_IDENTITY_PROVIDER` がない間は、ドライランになります。登録すると Google Cloud に接続するようになり、プロジェクト ID やサービスアカウントが足りないジョブは失敗します。**`GCP_WORKLOAD_IDENTITY_PROVIDER` は、ほかの変数を登録してから、最後に登録してください。**
+
+**公開リポジトリでは、ここで登録した値が実行ログに出ます。** プロジェクト ID、プロジェクト番号（`GCP_WORKLOAD_IDENTITY_PROVIDER` の一部）、サービスアカウントのメールアドレスは、認証情報ではありませんが、誰でも読めるようになります。伏せたい場合は、シークレットに登録して、ワークフローの `vars.` を `secrets.` に書き換えます。
 
 ## 5. 初回の反映
 
-1. `DRY_RUN` を削除します。
+1. `DRY_RUN` を登録している場合は、削除します。
 2. **Actions** → **Integrations** → **Run workflow** で、`main` を指定し、`all` にチェックを入れて実行します。
-3. `Staging` の後の承認ボタンを押すと、本番への作成と公開まで進みます。
+3. `Staging` の後の承認ボタンを押すと、本番への作成と公開まで進みます。手動実行で承認する場合は、2 の実行が承認を兼ねるので、公開まで止まらずに進みます。
 
 ## 6. 日常の運用
 
@@ -132,7 +218,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
   - 残っていると、フックと Validate で失敗します。ほかの場所のメールアドレスは、警告します（`example.com` などの例示用は除く）。
   - フックを有効にしていないと、Validate で気づいた時点では、すでに push されて公開されています。その場合は、ファイルを直すだけでは履歴に残ります。
 - **元に戻す:** すぐ戻すには、コンソールの **Versions** で以前の版を公開します。リポジトリも戻すには、`git revert` をプルリクエストにします。
-- **本番の公開をやり直す:** `main` で手動実行します。承認からやり直しになります。
+- **本番の公開をやり直す:** `main` で手動実行します。承認からやり直しになります（手動実行で承認する場合は、この実行が承認を兼ねます）。
 
 ## 7. つまずきやすい点
 
@@ -141,7 +227,10 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 | `Publish` が「承認して作った版がありません」で失敗する | 承認せずにマージしたか、承認の後で `main` の同じ統合が変わった。`main` で手動実行する |
 | アップロードが 403（`... is currently locked by ...`）で失敗する | コンソールで下書きを開いたままで、編集ロックが残っている。下書きを閉じるか破棄して、再実行する |
 | テストケースが `FAILED` になる | API は理由を返さない。コンソールで、下書きのテストケース（`case-1` など）を実行して確認する |
-| 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない |
+| 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない。無料、Pro、Team の非公開リポジトリでは設定できないので、[手動実行で承認する](#13-手動実行で承認する) |
+| ブランチで手動実行しても、ジョブがスキップされる | `MANUAL_APPROVAL` がリポジトリの変数にない |
+| ジョブは成功するのに、Google Cloud に何も反映されない | ドライランになっている。`GCP_WORKLOAD_IDENTITY_PROVIDER` がリポジトリの変数にないか、`DRY_RUN` が `true` |
+| 認証のステップか、`GCP_PROJECT_ID` の不足で失敗する | `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録したが、環境ごとの値が足りない。4 章の変数を確認する |
 
 ## 参考資料
 

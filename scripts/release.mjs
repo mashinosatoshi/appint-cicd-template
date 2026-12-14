@@ -71,8 +71,8 @@ function report(kind, message) {
   console.log(annotate ? `::${kind === 'NG' ? 'error' : 'warning'}::${message}` : `${kind}  ${message}`);
 }
 
-if (process.env.DRY_RUN === 'true') {
-  report('警告', `ドライランのため、Google Cloud には何もしていません。対象(${COMMANDS[command]}): ${order.join(', ')}`);
+if (process.env.DRY_RUN?.toLowerCase() === 'true') {
+  report('警告', `ドライランのため、Google Cloud には何もしていません(認証先が未登録か、DRY_RUN が true)。対象(${COMMANDS[command]}): ${order.join(', ')}`);
   process.exit(0);
 }
 
