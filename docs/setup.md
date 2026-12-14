@@ -14,6 +14,8 @@ GitHub の 3 つの環境（Environments）で、認証できる範囲を分け�
 
 ## 1. GitHub の設定
 
+GitHub に設定するものの全体と、秘匿の判断は、[8 章](#8-github-の設定と秘匿の一覧)にまとめています。
+
 承認の方法は 2 つあります。リポジトリの公開範囲とプランで選びます。
 
 | リポジトリ | 承認の方法 | 手順 |
@@ -212,7 +214,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 ### 公開リポジトリで値を伏せる
 
-**Variables に登録した値は、実行ログに出ます。** プロジェクト ID、プロジェクト番号、サービスアカウントのメールアドレスは、認証情報ではありませんが、公開リポジトリでは誰でも読めます。伏せる場合は、Secrets に登録します。ワークフローの書き換えは要りません。
+**Variables に登録した値は、実行ログに出ます。** プロジェクト ID、プロジェクト番号、サービスアカウントのメールアドレスは、認証情報ではありませんが、公開リポジトリでは誰でも読めます。伏せる場合は、Secrets に登録します。ワークフローの書き換えは要りません。どの値を伏せるかは、[8 章](#8-github-の設定と秘匿の一覧)を参照してください。
 
 Secrets に登録しても、次の点に注意します。
 
@@ -247,6 +249,47 @@ Secrets に登録しても、次の点に注意します。
 | ジョブは成功するのに、Google Cloud に何も反映されない | ドライランになっている。`GCP_WORKLOAD_IDENTITY_PROVIDER` が、リポジトリの Variables にも Secrets にもないか、`DRY_RUN` が `true` |
 | 「Variables と Secrets の両方に登録されています」で失敗する | 表示された名前を、どちらか片方から削除する |
 | 認証のステップか、`GCP_PROJECT_ID` の不足で失敗する | `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録したが、環境ごとの値が足りない。4 章の変数を確認する |
+
+## 8. GitHub の設定と秘匿の一覧
+
+GitHub に登録するものに、漏れるとそのまま悪用される鍵やパスワードはありません。サービスアカウントの鍵やアクセストークンの登録は要りません。秘匿する目的は、公開リポジトリのログから、Google Cloud の構成を知られないようにすることです。**非公開リポジトリでは、すべて Variables で構いません。**
+
+### 登録する値
+
+| 名前 | 要否 | 公開リポジトリでの秘匿 | 理由 |
+|---|---|---|---|
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | 接続するなら必須 | **推奨**（Secrets） | 本番のプロジェクト番号を含む |
+| `GCP_PROJECT_ID`（`STAGING_`、`PRODUCTION_` が付くものを含む） | 接続するなら必須 | **推奨**（Secrets） | Google Cloud の構成が分かる |
+| `GCP_SERVICE_ACCOUNT`（同上） | 接続するなら必須 | **推奨**（Secrets） | 権限を持つアカウント名と、プロジェクト ID が分かる |
+| `GCP_REGION` | 接続するなら必須 | 不要 | 知られても影響が小さい |
+| `MANUAL_APPROVAL` | 手動実行で承認する場合 | 不要 | 動き方の切り替え（Variables のみ） |
+| `DRY_RUN` | 任意 | 不要 | 同上 |
+
+Secrets にしても、書き込み権限のある人は、ワークフローを書き換えて値を取り出せます。書き込み権限を渡す相手は絞ってください。
+
+### 値以外の設定
+
+秘匿するものはありません。
+
+| 設定 | 要否 | 場所 |
+|---|---|---|
+| 環境 3 つ、`production-approval` の必須レビュアー、`production` の `main` 限定 | 承認ボタンを使うなら必須 | [1.1](#11-環境を作る) |
+| `main` のルールセット | 推奨（無料プランの非公開では適用されない） | [1.2](#12-main-を保護する) |
+| Secret scanning と push protection | 公開なら推奨 | **Settings** → **Advanced Security** の **Secret Protection** |
+| コミットのメールアドレスの非公開 | 公開なら推奨 | 右上のアイコン → **Settings** → **Emails** → **Keep my email addresses private**。手元の Git は、`git config user.email` に noreply のアドレスを設定する |
+| フォークからのプルリクエストの実行に承認を求める | 任意（フォークには認証情報が渡らない） | **Settings** → **Actions** → **General** の **Require approval for all external contributors** |
+
+Secret scanning が検出するのは、主に決まった形式の鍵です。自分の push を止める機能（アカウント側）は最初から有効ですが、ほかの人の push も止めるには、リポジトリの push protection を有効にします。
+
+### コミットするファイル
+
+本当の秘密が漏れるとすれば、GitHub の設定ではなく、コミットするファイルからです。
+
+- **統合の JSON と、自動生成する文書:** REST の URL や、ヘッダーに直接書いた API キーは、そのまま公開されます。鍵は認証プロファイルに入れます。
+- **E2E の定義と、単体テストの応答の例:** 架空のデータにします。
+- **Terraform の定義ファイル:** 接続先やユーザー名は書かず、コミットされない `tfvars` に書きます。
+
+フックと Validate が見つけるのは、メールアドレスと、`name`、`lockHolder`、`lastModifierEmail` だけです。**API キーは検出しません。**
 
 ## 参考資料
 
