@@ -15,7 +15,7 @@ module "environment" {
   source = "../../modules/environment"
 
   environment           = "dev"
-  create_deploy_account = false # 開発環境へは、CI から反映しない
+  create_deploy_account = true # プルリクエストの CI が、開発環境に反映する
   project_id            = var.project_id
   region                = var.region
   definitions           = module.definitions.result

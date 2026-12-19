@@ -1,11 +1,17 @@
 # GitHub Actions の認証(Workload Identity Federation)。プールは本番プロジェクトに置く。
-# ステージングと本番を apply して、デプロイ用のサービスアカウントができた後に、実行する。
+# 開発、ステージング、本番を apply して、デプロイ用のサービスアカウントができた後に、実行する。
 
 provider "google" {}
 
 locals {
-  # GitHub の環境ごとに、どちらのサービスアカウントを使えるか。
+  # 開発環境がステージングと同じプロジェクトなら、ステージングのサービスアカウントを使う。
+  separate_dev   = var.dev_project_id != ""
+  dev_project_id = local.separate_dev ? var.dev_project_id : var.staging_project_id
+  dev_account_id = local.separate_dev ? "appint-dev" : "appint-staging"
+
+  # GitHub の環境ごとに、どのサービスアカウントを使えるか。
   accounts = {
+    "dev"                 = { project_id = local.dev_project_id, email = "${local.dev_account_id}@${local.dev_project_id}.iam.gserviceaccount.com" }
     "staging"             = { project_id = var.staging_project_id, email = "appint-staging@${var.staging_project_id}.iam.gserviceaccount.com" }
     "production-approval" = { project_id = var.production_project_id, email = "appint-production@${var.production_project_id}.iam.gserviceaccount.com" }
     "production"          = { project_id = var.production_project_id, email = "appint-production@${var.production_project_id}.iam.gserviceaccount.com" }
@@ -30,6 +36,10 @@ resource "google_iam_workload_identity_pool" "github" {
       condition     = var.staging_project_id != var.production_project_id
       error_message = "ステージングと本番は、別のプロジェクトにしてください。"
     }
+    precondition {
+      condition     = local.dev_project_id != var.production_project_id
+      error_message = "開発環境と本番は、別のプロジェクトにしてください。"
+    }
   }
 }
 
@@ -42,8 +52,8 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "google.subject"        = "assertion.sub"
     "attribute.environment" = "assertion.environment"
   }
-  # 指定したリポジトリの、3 つの環境のジョブだけを受け付ける。
-  attribute_condition = "assertion.repository=='${var.github_repository}' && assertion.environment in ['staging','production-approval','production']"
+  # 指定したリポジトリの、4 つの環境のジョブだけを受け付ける。
+  attribute_condition = "assertion.repository=='${var.github_repository}' && assertion.environment in ['dev','staging','production-approval','production']"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"

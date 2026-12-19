@@ -1,6 +1,8 @@
 # terraform.tfvars にコピーして、自分の値にする。terraform.tfvars はコミットしない(.gitignore 済み)。
 
 github_repository     = "OWNER/REPO"
+# 開発環境をステージングと別のプロジェクトにする場合だけ指定する(分けることをおすすめします)。
+dev_project_id        = "DEV_PROJECT_ID"
 staging_project_id    = "STG_PROJECT_ID"
 production_project_id = "PROD_PROJECT_ID"
 region                = "asia-northeast1"
