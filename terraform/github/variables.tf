@@ -8,6 +8,12 @@ variable "github_repository" {
   }
 }
 
+variable "dev_project_id" {
+  description = "開発環境のプロジェクト。ステージングと同じ場合は、空のままにする(ステージングのサービスアカウントを使う)"
+  type        = string
+  default     = ""
+}
+
 variable "staging_project_id" {
   type = string
 }

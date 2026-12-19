@@ -15,9 +15,9 @@
 | `github/` | GitHub Actions の認証。本番プロジェクトに 1 回作る | `.tf` はする |
 | `modules/` | 上から呼び出す部品 | する |
 
-**定義には名前と種類を書き、プロジェクト ID や接続先などの環境ごとの値は `terraform.tfvars` に書きます。** 定義は 3 つの環境で共通なので、名前は自然にそろいます。
+**定義には名前と種類を書き、プロジェクト ID や接続先などの環境ごとの値は `terraform.tfvars` に書きます。** 定義は環境（開発、ステージング、本番）で共通なので、名前は自然にそろいます。
 
-開発環境がステージングと同じプロジェクトの場合は、`envs/dev` を使いません。
+開発環境がステージングと同じプロジェクトの場合は、`envs/dev` を使わず、`github/` の `dev_project_id` を空にします（開発環境の GitHub Actions は、ステージングのサービスアカウントを使います）。
 
 ## 作るもの
 
@@ -26,7 +26,7 @@
 | 必要な API の有効化 | ○ | ○ | ○ | STS（本番） |
 | Application Integration のリージョンの有効化 | ○ | ○ | ○ | |
 | 定義で指定した、認証プロファイル、接続、サービスアカウント、Pub/Sub のトピック | ○ | ○ | ○ | |
-| デプロイ用のサービスアカウント（`appint-staging`、`appint-production`）とロール | | ○ | ○ | |
+| デプロイ用のサービスアカウント（`appint-dev`、`appint-staging`、`appint-production`）とロール | ○ | ○ | ○ | |
 | Workload Identity のプール、プロバイダ、GitHub の環境ごとの権限 | | | | ○ |
 
 ## 作らないもの（手作業が残るもの）
@@ -41,7 +41,7 @@
 ## 前提
 
 - Terraform 1.5 以上と gcloud
-- ステージングと本番の、**別々のプロジェクト**（課金を有効にしておく）
+- ステージングと本番の、**別々のプロジェクト**（課金を有効にしておく）。開発環境は、ステージングと同じプロジェクトでも、別のプロジェクトでもよい
 - 実行する人に、対象のプロジェクトのオーナーか、それに相当する権限
 
 環境ごとに 1 回だけ、次を手で実行します。状態を保存するバケットは、環境ごとのプロジェクトに作ります。同じバケットにまとめると、開発する人が本番の状態（秘密の値を含む）を読めることになります。
@@ -72,8 +72,8 @@ gcloud storage buckets update gs://STATE_BUCKET --versioning
    terraform apply
    ```
 
-3. `envs/staging`、`envs/production` でも、同じようにします。
-4. ステージングと本番の `apply` の後に、GitHub の認証を作ります。状態は、本番のバケットに保存します。
+3. `envs/staging`、`envs/production` でも、同じようにします。開発環境をステージングと別のプロジェクトにする場合は、最初の `envs/dev` が、その作業です。
+4. 開発（使う場合）、ステージング、本番の `apply` の後に、GitHub の認証を作ります。状態は、本番のバケットに保存します。
 
    ```sh
    cd terraform/github
@@ -85,7 +85,7 @@ gcloud storage buckets update gs://STATE_BUCKET --versioning
 
 5. 出力された値を、GitHub の変数に登録します（[設定手順](../docs/setup.md)の 4 章）。
 
-新しい認証プロファイルやコネクタを使う統合は、**ステージングと本番を `apply` してから**、統合のプルリクエストをマージします。Terraform は、GitHub Actions では実行されません。
+新しい認証プロファイルやコネクタを使う統合は、**反映する環境に、先に `apply` します。** 開発環境はプルリクエストの作成時、ステージングは `staging` から `main` 宛てのプルリクエストの作成時、本番は承認時に使うので、それぞれの前に済ませます。Terraform は、GitHub Actions では実行されません。
 
 うまくいかない場合:
 
@@ -213,7 +213,7 @@ import {
   id = "projects/PROJECT_ID/locations/asia-northeast1/connections/event-bus"
 }
 
-# デプロイ用のサービスアカウント(staging と production)
+# デプロイ用のサービスアカウント(dev、staging、production)
 import {
   to = module.environment.google_service_account.deploy[0]
   id = "projects/PROJECT_ID/serviceAccounts/appint-staging@PROJECT_ID.iam.gserviceaccount.com"

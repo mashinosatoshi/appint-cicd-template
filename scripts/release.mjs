@@ -2,16 +2,16 @@
 //
 //   node scripts/release.mjs check
 //       E2E の定義の検査だけ(Google Cloud に接続しない)
-//   node scripts/release.mjs staging integrations/<統合名>.json [...]
-//       <統合名>-stg としてアップロードし、テストケースが通ったら公開して、公開後の確認(smoke)をする。
-//       サブ統合を呼ぶ統合は、呼び出し先も一緒に反映する。
+//   node scripts/release.mjs preview integrations/<統合名>.json [...]
+//       開発環境またはステージングに、<統合名><DEPLOY_SUFFIX> としてアップロードし、テストケースが通ったら公開して、
+//       公開後の確認(smoke)をする。サブ統合を呼ぶ統合は、呼び出し先も一緒に反映する。
 //   node scripts/release.mjs prepare integrations/<統合名>.json [...]
 //       本番に、公開せずにアップロードする。テストケースが通った版にだけ、内容を表すラベル(ready-<ハッシュ>)を付ける。
 //   node scripts/release.mjs publish integrations/<統合名>.json [...]
 //       今の JSON と同じ内容の、prepare を通った版を公開する。1 つでもなければ、どれも公開しない。
 //
 // 環境変数: GCP_PROJECT_ID、GCP_REGION、GCP_ACCESS_TOKEN(check 以外で必須)
-//   STAGING_SUFFIX  ステージングの接尾辞(既定は -stg)
+//   DEPLOY_SUFFIX   preview で必須。統合名に付ける接尾辞(例: -staging、-feature-x)。空にはできない
 //   DRY_RUN         true なら、Google Cloud に接続せず、行うことを表示する
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -21,14 +21,16 @@ import { applySuffix, buildTestCase, checkSpec, E2E_DIR, inputParameters, mismat
 import { integrationNames, readIntegration } from './lib/script-tasks.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
+// 統合名と、トリガー名の長さの上限(Application Integration の制限)
+const MAX_NAME = 64;
 const COMMANDS = {
-  staging: 'ステージングに反映して、E2E テストを実行',
+  preview: '開発環境またはステージングに反映して、E2E テストを実行',
   prepare: '本番に非公開でアップロードして、テスト',
   publish: '承認して作った版を、本番で公開',
 };
 
 const usage = () => {
-  console.error('使い方: node scripts/release.mjs check | staging|prepare|publish integrations/<統合名>.json ...');
+  console.error('使い方: node scripts/release.mjs check | preview|prepare|publish integrations/<統合名>.json ...');
   process.exit(2);
 };
 
@@ -63,7 +65,7 @@ for (const name of targets) {
     process.exit(2);
   }
 }
-const order = releaseOrder(targets, docs, { withDependencies: command === 'staging' });
+const order = releaseOrder(targets, docs, { withDependencies: command === 'preview' });
 if (!checkDefinitions(order)) process.exit(1);
 
 function report(kind, message) {
@@ -71,20 +73,45 @@ function report(kind, message) {
   console.log(annotate ? `::${kind === 'NG' ? 'error' : 'warning'}::${message}` : `${kind}  ${message}`);
 }
 
+// 接尾辞を付けた統合を作る。何かをアップロードする前に、名前が使えるかを確かめる。
+// 接尾辞を空にはできない(別の環境と同じプロジェクトを指しても、ほかの統合を上書きしないため)。
+const previews = [];
+if (command === 'preview') {
+  const suffix = process.env.DEPLOY_SUFFIX ?? '';
+  if (!/^[_-][A-Za-z0-9_-]+$/.test(suffix)) {
+    console.error(`DEPLOY_SUFFIX を、- か _ で始まる英数字で指定してください(例: -staging): ${suffix}`);
+    process.exit(2);
+  }
+  const problems = [];
+  for (const name of order) {
+    const integration = `${name}${suffix}`;
+    let doc;
+    try {
+      doc = applySuffix(docs.get(name), name, suffix);
+    } catch (e) {
+      problems.push(e.message);
+      continue;
+    }
+    previews.push({ name, integration, doc });
+    if (integration.length > MAX_NAME) problems.push(`${integration}: 統合名が ${integration.length} 文字で、${MAX_NAME} 文字を超えます。統合名かブランチ名を短くしてください`);
+    for (const { triggerId } of doc.triggerConfigs ?? []) {
+      const triggerName = triggerId.slice(triggerId.indexOf('/') + 1);
+      if (triggerName.length > MAX_NAME) problems.push(`${integration}: トリガー名 ${triggerName} が ${triggerName.length} 文字で、${MAX_NAME} 文字を超えます。統合名かブランチ名を短くしてください`);
+    }
+  }
+  for (const message of problems) console.error(`NG  ${message}`);
+  if (problems.length > 0) process.exit(1);
+}
+
 if (process.env.DRY_RUN?.toLowerCase() === 'true') {
-  report('警告', `ドライランのため、Google Cloud には何もしていません(認証先が未登録か、DRY_RUN が true)。対象(${COMMANDS[command]}): ${order.join(', ')}`);
+  const targets = command === 'preview' ? previews.map((p) => p.integration) : order;
+  report('警告', `ドライランのため、Google Cloud には何もしていません(認証先が未登録か、DRY_RUN が true)。対象(${COMMANDS[command]}): ${targets.join(', ')}`);
   process.exit(0);
 }
 
 const { GCP_PROJECT_ID: project, GCP_REGION: region, GCP_ACCESS_TOKEN: token } = process.env;
 if (!project || !region || !token) {
   console.error('GCP_PROJECT_ID、GCP_REGION、GCP_ACCESS_TOKEN を設定してください');
-  process.exit(2);
-}
-// 接尾辞を空にはできない(本番と同じプロジェクトを指しても、本番の統合を上書きしないため)。
-const suffix = process.env.STAGING_SUFFIX || '-stg';
-if (!/^[_-][A-Za-z0-9_-]+$/.test(suffix)) {
-  console.error(`STAGING_SUFFIX は、- か _ で始まる英数字にしてください: ${suffix}`);
   process.exit(2);
 }
 
@@ -150,7 +177,7 @@ async function runTests(releases) {
   return passed;
 }
 
-// ---- staging ----
+// ---- preview(開発環境、ステージング) ----
 
 // 公開の直後は、API の呼び出しが、少しの間、前の版で実行されることがある。
 // 前の版の結果で合否を決めないように、今公開した版で実行されたかを確かめて、違えばやり直す。
@@ -177,12 +204,10 @@ async function smoke({ integration, doc, snapshot }, definition) {
   return [problem];
 }
 
-async function staging() {
-  const label = `stg-${Date.now().toString(36)}`;
+async function preview() {
+  const label = `preview-${Date.now().toString(36)}`;
   const releases = [];
-  for (const name of order) {
-    const integration = `${name}${suffix}`;
-    const doc = applySuffix(docs.get(name), name, suffix);
+  for (const { name, integration, doc } of previews) {
     releases.push({ name, integration, doc, version: await upload(integration, doc, label) });
     report('OK', `${integration}: アップロード(非公開)`);
   }
@@ -271,4 +296,4 @@ async function publish() {
   return true;
 }
 
-process.exit((await { staging, prepare, publish }[command]()) ? 0 : 1);
+process.exit((await { preview, prepare, publish }[command]()) ? 0 : 1);

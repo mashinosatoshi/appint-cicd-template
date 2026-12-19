@@ -1,12 +1,13 @@
 name: Integrations
 
-# PR          : 検証 → ステージングに反映して E2E テスト → 承認ボタン → 本番に非公開で版を作成
-# main へのマージ: 承認して作った版を公開
-# 手動実行(main): 上のすべてを続けて実行する(初回や、やり直しに使う)
+# staging と main 以外のブランチの PR: 検証 → 開発環境に <統合名>-<ブランチ名> で反映して E2E テスト
+# staging ブランチの PR            : 検証 → ステージングに <統合名>-staging で反映して E2E テスト → 承認ボタン → 本番に非公開で版を作成
+# main へのマージ                  : 承認して作った版を、本番で公開
+# 手動実行(main)                   : ステージングから本番の公開までを続けて実行する(初回や、やり直しに使う)
 # 変数 GCP_WORKLOAD_IDENTITY_PROVIDER が未登録の間は、ドライラン(Google Cloud に接続しない)になる
 # 接続先の値(GCP_ を含むもの)は、Variables と Secrets のどちらか片方に登録する
 # 変数 MANUAL_APPROVAL が true の場合(承認ボタンを使えない非公開のリポジトリ向け):
-#   PR はステージングまで。PR のブランチで手動実行することを承認とし、本番に非公開で版を作成する
+#   PR は、開発環境かステージングまで。staging ブランチで手動実行することを承認とし、本番に非公開で版を作成する
 # 必要な設定は docs/setup.md を参照。
 
 on:
@@ -63,6 +64,9 @@ jobs:
       - name: Check Terraform definitions
         run: node scripts/check-terraform-refs.mjs
 
+      - name: Test scripts
+        run: node --test scripts/*.test.mjs
+
   plan:
     name: Plan
     needs: validate
@@ -78,12 +82,23 @@ jobs:
       actions: read # 直近に公開が成功した実行のコミットを調べる
     outputs:
       files: ${{ steps.select.outputs.files }}
+      stage: ${{ steps.stage.outputs.stage }}
+      suffix: ${{ steps.stage.outputs.suffix }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      # 反映先(dev、staging)と、統合名の接尾辞を決める。ブランチ名は外部から来る値なので、環境変数で渡す。
+      - name: Decide environment
+        id: stage
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: node scripts/select-stage.mjs
 
       - name: Select integrations
         id: select
@@ -97,7 +112,7 @@ jobs:
             # PR はマージ後の内容(マージコミット)を調べる。1 つ目の親がマージ先。
             files="$(git diff --no-renames --diff-filter=d --name-only HEAD^1 HEAD -- ':(glob)integrations/*.json')"
           elif [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            # 手動実行で承認する場合のブランチ。main から分かれた後の変更を対象にする。
+            # 手動実行で承認する場合のブランチ(staging など)。main から分かれた後の変更を対象にする。
             if [ "$DEPLOY_ALL" = "true" ]; then
               files="$(git ls-files -- ':(glob)integrations/*.json')"
             else
@@ -122,10 +137,66 @@ jobs:
           echo "対象: ${files:-なし}"
           echo "files=$(echo "$files" | xargs)" >> "$GITHUB_OUTPUT"
 
+  dev:
+    name: Dev
+    needs: plan
+    if: needs.plan.outputs.files != '' && needs.plan.outputs.stage == 'dev' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dev
+    # 同じブランチの実行は、直列にする。
+    concurrency:
+      group: dev-${{ github.head_ref || github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check connection settings
+        env:
+          SECRET_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          # 値は渡さず、Variables と Secrets の両方にある名前だけを並べる。
+          DUPLICATED: >-
+            ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && secrets.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && 'GCP_WORKLOAD_IDENTITY_PROVIDER' || '' }}
+            ${{ vars.GCP_REGION != '' && secrets.GCP_REGION != '' && 'GCP_REGION' || '' }}
+            ${{ vars.GCP_PROJECT_ID != '' && secrets.GCP_PROJECT_ID != '' && 'GCP_PROJECT_ID' || '' }}
+            ${{ vars.GCP_SERVICE_ACCOUNT != '' && secrets.GCP_SERVICE_ACCOUNT != '' && 'GCP_SERVICE_ACCOUNT' || '' }}
+            ${{ vars.DEV_GCP_PROJECT_ID != '' && secrets.DEV_GCP_PROJECT_ID != '' && 'DEV_GCP_PROJECT_ID' || '' }}
+            ${{ vars.DEV_GCP_SERVICE_ACCOUNT != '' && secrets.DEV_GCP_SERVICE_ACCOUNT != '' && 'DEV_GCP_SERVICE_ACCOUNT' || '' }}
+        run: bash scripts/check-connection-settings.sh
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        if: env.DRY_RUN != 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT || secrets.DEV_GCP_SERVICE_ACCOUNT || vars.DEV_GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          # アクセストークンだけを使う。プロジェクト ID などを、後のステップの環境変数(ログに出る)に書き出さない。
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Deploy to dev and run E2E tests
+        env:
+          DEPLOY_SUFFIX: ${{ needs.plan.outputs.suffix }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID || secrets.DEV_GCP_PROJECT_ID || vars.DEV_GCP_PROJECT_ID }}
+          GCP_REGION: ${{ secrets.GCP_REGION || vars.GCP_REGION }}
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          FILES: ${{ needs.plan.outputs.files }}
+        run: |
+          read -ra files <<< "$FILES"
+          node scripts/release.mjs preview "${files[@]}"
+
   staging:
     name: Staging
     needs: plan
-    if: needs.plan.outputs.files != '' && github.event_name != 'push'
+    if: needs.plan.outputs.files != '' && needs.plan.outputs.stage == 'staging' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: staging
@@ -169,20 +240,23 @@ jobs:
 
       - name: Deploy to staging and run E2E tests
         env:
+          DEPLOY_SUFFIX: ${{ needs.plan.outputs.suffix }}
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID || secrets.STAGING_GCP_PROJECT_ID || vars.STAGING_GCP_PROJECT_ID }}
           GCP_REGION: ${{ secrets.GCP_REGION || vars.GCP_REGION }}
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           FILES: ${{ needs.plan.outputs.files }}
         run: |
           read -ra files <<< "$FILES"
-          node scripts/release.mjs staging "${files[@]}"
+          node scripts/release.mjs preview "${files[@]}"
 
   prepare:
     name: Production draft
     needs: [plan, staging]
+    # 本番の下書きは、ステージングに反映した後にだけ作る(staging ブランチから main へのプルリクエスト、または手動実行)。
     # 手動実行で承認する場合は、プルリクエストでは作らない。
     if: >-
-      needs.plan.outputs.files != '' && github.event_name != 'push' &&
+      needs.plan.outputs.files != '' && needs.plan.outputs.stage == 'staging' && github.event_name != 'push' &&
+      (github.event_name != 'pull_request' || github.base_ref == 'main') &&
       (vars.MANUAL_APPROVAL != 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15

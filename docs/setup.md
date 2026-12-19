@@ -2,15 +2,24 @@
 
 ## 全体
 
-GitHub の 3 つの環境（Environments）で、認証できる範囲を分けます。
+GitHub の 4 つの環境（Environments）で、認証できる範囲を分けます。
 
 | GitHub の環境 | 使うジョブ | 保護 | Google Cloud |
 |---|---|---|---|
+| `dev` | Dev | なし | 開発用プロジェクト |
 | `staging` | Staging | なし | ステージング用プロジェクト |
 | `production-approval` | Production draft | **必須レビュアー（承認ボタン）** | 本番プロジェクト |
 | `production` | Publish | デプロイできるブランチを `main` に限定 | 本番プロジェクト |
 
-ステージングと本番は、**別のプロジェクト**にします。1 つのプロジェクトでも動きますが（ステージングは `-stg` の名前になります）、承認前のプルリクエストのコードが、本番の統合も操作できるようになります。
+ブランチごとの反映先は、次のとおりです（[README](../README.md#流れ)）。
+
+| ブランチ | 動くとき | 反映先 | 統合名 |
+|---|---|---|---|
+| `staging`、`main` 以外 | プルリクエストの作成と更新 | 開発環境（`dev`） | `<統合名>-<ブランチ名>` |
+| `staging` | `main` 宛てのプルリクエストの作成と更新 | ステージング（`staging`）。承認すると、本番の下書き | `<統合名>-staging` |
+| `main` | マージ | 本番で公開 | `<統合名>` |
+
+本番は、**別のプロジェクト**にします。1 つのプロジェクトでも動きますが（開発環境とステージングは、接尾辞の付いた名前になります）、承認前のプルリクエストのコードが、本番の統合も操作できるようになります。開発環境とステージングは、同じプロジェクトでも動きますが、別にすることをおすすめします。同じにすると、承認前の任意のブランチのコードが、ステージングの統合も操作できます。
 
 ## 1. GitHub の設定
 
@@ -27,8 +36,9 @@ GitHub に設定するものの全体と、秘匿の判断は、[8 章](#8-githu
 
 ### 1.1 環境を作る
 
-**Settings** → **Environments** で、上の表の 3 つを作ります。
+**Settings** → **Environments** で、上の表の 4 つを作ります。
 
+- `dev`、`staging`: 作るだけです。保護の設定は要りません。
 - `production-approval`: **Required reviewers** に承認する人を追加します。1 人で運用する場合は、**Prevent self-review** を無効のままにします。
 - `production`: **Deployment branches and tags** で **Selected branches and tags** を選び、`main` を追加します。
 
@@ -47,16 +57,19 @@ GitHub に設定するものの全体と、秘匿の判断は、[8 章](#8-githu
 **Branch rules** では、最初から入っているチェックを残して、次を追加します。
 
 - **Require a pull request before merging**: 1 人で運用する場合は、**Required approvals** を `0` のままにします（自分のプルリクエストは承認できないため）。
-- **Require status checks to pass**: **Add checks** にチェック名を入力して、`Validate`、`Plan`、`Staging`、`Production draft` を追加します。**Require branches to be up to date before merging** にもチェックを入れます。
+- **Require status checks to pass**: **Add checks** にチェック名を入力して、`Validate`、`Plan`、`Dev`、`Staging`、`Production draft` を追加します。**Require branches to be up to date before merging** にもチェックを入れます。
 
 `Production draft` が承認待ちの間は、マージできません。
 
 スキップされたジョブは、必須チェックを満たします。次のプルリクエストは、承認ボタンなしでマージできます。
 
-- `integrations/*.json` を追加も変更もしないもの（`Staging` と `Production draft` がスキップされる）
+- `integrations/*.json` を追加も変更もしないもの（`Dev`、`Staging`、`Production draft` がスキップされる）
+- `staging` 以外のブランチから `main` 宛てのもの（`Staging` と `Production draft` がスキップされる）。マージ後の `Publish` が、承認して作った版がなく失敗し、本番には公開されません。
 - フォークからのもの（`Plan` 以降がすべてスキップされる）。統合を変えていた場合は、マージ後の `Publish` が失敗し、本番には公開されません。
 
-どちらの場合も、マージした `scripts/` やワークフローは、その後の `main` の実行で本番の権限を使います。内容を読んでからマージしてください。複数人で運用する場合は、`.github/CODEOWNERS` で `.github/`、`.githooks/`、`scripts/` の担当者を決め、ルールセットの **Require review from Code Owners** を有効にします。
+いずれの場合も、マージした `scripts/` やワークフローは、その後の `main` の実行で本番の権限を使います。内容を読んでからマージしてください。複数人で運用する場合は、`.github/CODEOWNERS` で `.github/`、`.githooks/`、`scripts/` の担当者を決め、ルールセットの **Require review from Code Owners** を有効にします。
+
+`staging` ブランチも、同じルールで保護すると、直接の push を防げます（任意）。**Target branches** に `staging` を追加します。
 
 ### 1.3 手動実行で承認する
 
@@ -66,8 +79,8 @@ GitHub に設定するものの全体と、秘匿の判断は、[8 章](#8-githu
 
 流れは次のとおりです。
 
-1. プルリクエストを作ると、ステージングへの反映とテストまで動きます。`Production draft` はスキップされます。
-2. 内容を確認したら、**Actions** → **Integrations** → **Run workflow** の **Use workflow from** で、プルリクエストのブランチを選んで実行します。これが承認です。ステージングのテストをもう一度行い、本番に非公開で版を作ります。
+1. プルリクエストを作ると、開発環境（`staging` 宛て）か、ステージング（`staging` から `main` 宛て）への反映とテストまで動きます。`Production draft` はスキップされます。
+2. `staging` から `main` 宛てのプルリクエストで、内容を確認したら、**Actions** → **Integrations** → **Run workflow** の **Use workflow from** で、`staging` ブランチを選んで実行します。これが承認です。ステージングのテストをもう一度行い、本番に非公開で版を作ります。
 3. `Production draft` が成功したら、マージします。`Publish` が、2 で作った版を公開します。
 
 2 を忘れてマージした場合や、2 の後で内容が変わった場合は、`Publish` が失敗し、何も公開されません（ドライランではこの確認をしないので、成功します）。ブランチが `main` より古い場合は、2 の前に **Update branch** で追いつかせます。
@@ -78,17 +91,29 @@ GitHub に設定するものの全体と、秘匿の判断は、[8 章](#8-githu
 - 実行する前に、ワークフローと `scripts/` の変更を確認してください。そのブランチのコードが、本番の権限で動きます。
 - 無料プランでは `main` を保護できないので、直接の push や、チェックが失敗したままのマージは止まりません。
 
+### 1.4 `staging` ブランチを作る
+
+`main` から `staging` ブランチを作り、GitHub に push します（最初の 1 回）。GitHub の画面でも作れます。
+
+```sh
+git switch main
+git pull
+git switch -c staging
+git push -u origin staging
+```
+
 ## 2. ドライランで流れを試す
 
 Google Cloud を用意する前に、承認の流れだけを試せます。**GitHub に `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録するまでは、自動でドライランになります。** ドライランのための設定は要りません。この値が何かは、[3 章](#3-google-cloud-の準備)で説明します。
 
-1. 統合の JSON を変更して、プルリクエストを作ります。
-2. 承認します。
-   - 承認ボタン: `Staging` の後、`Production draft` が承認待ちになります。**Review deployments** から承認します。
-   - 手動実行（[1.3](#13-手動実行で承認する)）: `Staging` が成功したら、**Run workflow** でプルリクエストのブランチを選んで実行します。
-3. マージすると、`Publish` が動きます。
+1. 作業用のブランチ（例: `feature/try`）で統合の JSON を変更して、`staging` 宛てにプルリクエストを作ります。`Dev` が動きます。
+2. マージします。ステージングへは、まだ反映しません。
+3. `staging` から `main` 宛てのプルリクエストを作ります。`Staging` が動いた後で、承認します。
+   - 承認ボタン: `Production draft` が承認待ちになります。**Review deployments** から承認します。
+   - 手動実行（[1.3](#13-手動実行で承認する)）: `Staging` が成功したら、**Run workflow** で `staging` ブランチを選んで実行します。
+4. `main` にマージすると、`Publish` が動きます。
 
-ドライランでは Google Cloud に接続せず、対象の統合を表示するだけです。**ジョブが成功しても、何も反映していません。**
+ドライランでは Google Cloud に接続せず、対象の統合を表示するだけです。接尾辞を付けた統合名（`gcd-sample-feature-try`、`gcd-sample-staging` など）がログに出ます。**ジョブが成功しても、何も反映していません。**
 
 認証先を登録した後で、一時的にドライランにするには、**Settings** → **Secrets and variables** → **Actions** → **Variables** の **Repository variables** で、`DRY_RUN` に `true` を登録します。本番の運用を始める前に、削除してください。
 
@@ -107,13 +132,14 @@ GitHub に登録する `GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、このプロ
 | 順 | 場所 | 作業 | 手順 |
 |---|---|---|---|
 | 1 | 本番のプロジェクト | プールとプロバイダを作る | 3.2 |
-| 2 | ステージングと本番のプロジェクト | サービスアカウントを作り、使える環境を決める | 3.3 |
+| 2 | 開発、ステージング、本番のプロジェクト | サービスアカウントを作り、使える環境を決める | 3.3 |
 | 3 | GitHub のリポジトリ | プロバイダのリソース名を登録する | 4 章 |
 
 次の記号を、自分の値に置き換えます。
 
 | 記号 | 内容 |
 |---|---|
+| `DEV_PROJECT_ID` | 開発用のプロジェクト ID（ステージングと同じプロジェクトでも構いません） |
 | `STG_PROJECT_ID` | ステージング用のプロジェクト ID |
 | `PROD_PROJECT_ID` | 本番のプロジェクト ID |
 | `PROD_PROJECT_NUMBER` | 本番のプロジェクト番号（数字）。`gcloud projects describe PROD_PROJECT_ID --format="value(projectNumber)"` で確認できる |
@@ -121,9 +147,10 @@ GitHub に登録する `GCP_WORKLOAD_IDENTITY_PROVIDER` の値は、このプロ
 
 ### 3.1 Application Integration を使えるようにする
 
-両方のプロジェクトで、課金を有効にし、コンソールの Application Integration で、同じリージョンをセットアップします。
+すべてのプロジェクトで、課金を有効にし、コンソールの Application Integration で、同じリージョンをセットアップします。
 
 ```sh
+gcloud services enable integrations.googleapis.com iamcredentials.googleapis.com --project=DEV_PROJECT_ID
 gcloud services enable integrations.googleapis.com iamcredentials.googleapis.com --project=STG_PROJECT_ID
 gcloud services enable integrations.googleapis.com iamcredentials.googleapis.com sts.googleapis.com --project=PROD_PROJECT_ID
 ```
@@ -132,10 +159,10 @@ gcloud services enable integrations.googleapis.com iamcredentials.googleapis.com
 
 ```sh
 gcloud iam workload-identity-pools create appint-github --project=PROD_PROJECT_ID --location=global --display-name="GitHub Actions"
-gcloud iam workload-identity-pools providers create-oidc appint-deploy --project=PROD_PROJECT_ID --location=global --workload-identity-pool=appint-github --issuer-uri="https://token.actions.githubusercontent.com" --attribute-mapping="google.subject=assertion.sub,attribute.environment=assertion.environment" --attribute-condition="assertion.repository=='OWNER/REPO' && assertion.environment in ['staging','production-approval','production']"
+gcloud iam workload-identity-pools providers create-oidc appint-deploy --project=PROD_PROJECT_ID --location=global --workload-identity-pool=appint-github --issuer-uri="https://token.actions.githubusercontent.com" --attribute-mapping="google.subject=assertion.sub,attribute.environment=assertion.environment" --attribute-condition="assertion.repository=='OWNER/REPO' && assertion.environment in ['dev','staging','production-approval','production']"
 ```
 
-指定したリポジトリの、3 つの環境のジョブだけを受け付けます。**この条件は省略しないでください。**
+指定したリポジトリの、4 つの環境のジョブだけを受け付けます。**この条件は省略しないでください。**
 
 `OWNER/REPO` には、ワークフローを実行するリポジトリを指定します（テンプレートから作った場合は、作ったほうのリポジトリ）。違うと、認証が通りません。
 
@@ -150,12 +177,15 @@ gcloud iam workload-identity-pools providers describe appint-deploy --project=PR
 ### 3.3 サービスアカウントを作り、環境ごとに使えるものを分ける
 
 ```sh
+gcloud iam service-accounts create appint-dev --project=DEV_PROJECT_ID
 gcloud iam service-accounts create appint-staging --project=STG_PROJECT_ID
 gcloud iam service-accounts create appint-production --project=PROD_PROJECT_ID
 
+gcloud projects add-iam-policy-binding DEV_PROJECT_ID --member="serviceAccount:appint-dev@DEV_PROJECT_ID.iam.gserviceaccount.com" --role="roles/integrations.integrationEditor"
 gcloud projects add-iam-policy-binding STG_PROJECT_ID --member="serviceAccount:appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com" --role="roles/integrations.integrationEditor"
 gcloud projects add-iam-policy-binding PROD_PROJECT_ID --member="serviceAccount:appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com" --role="roles/integrations.integrationEditor"
 
+gcloud iam service-accounts add-iam-policy-binding appint-dev@DEV_PROJECT_ID.iam.gserviceaccount.com --project=DEV_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/attribute.environment/dev"
 gcloud iam service-accounts add-iam-policy-binding appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com --project=STG_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/attribute.environment/staging"
 gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com --project=PROD_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/attribute.environment/production-approval"
 gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com --project=PROD_PROJECT_ID --role="roles/iam.workloadIdentityUser" --member="principalSet://iam.googleapis.com/projects/PROD_PROJECT_NUMBER/locations/global/workloadIdentityPools/appint-github/attribute.environment/production"
@@ -169,7 +199,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 |---|---|---|---|---|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER`、`GCP_REGION` | リポジトリ | ○ | ○ | Google Cloud に接続する |
 | `GCP_PROJECT_ID`、`GCP_SERVICE_ACCOUNT` | 環境 | ○ | ○ | Google Cloud に接続する（無料プランの非公開リポジトリを除く） |
-| `STAGING_GCP_PROJECT_ID`、`STAGING_GCP_SERVICE_ACCOUNT`、`PRODUCTION_GCP_PROJECT_ID`、`PRODUCTION_GCP_SERVICE_ACCOUNT` | リポジトリ | ○ | ○ | 無料プランの非公開リポジトリで接続する |
+| `DEV_GCP_PROJECT_ID`、`DEV_GCP_SERVICE_ACCOUNT`、`STAGING_GCP_PROJECT_ID`、`STAGING_GCP_SERVICE_ACCOUNT`、`PRODUCTION_GCP_PROJECT_ID`、`PRODUCTION_GCP_SERVICE_ACCOUNT` | リポジトリ | ○ | ○ | 無料プランの非公開リポジトリで接続する |
 | `MANUAL_APPROVAL` | リポジトリ | ○ | × | 手動実行で承認する（[1.3](#13-手動実行で承認する)） |
 | `DRY_RUN` | リポジトリ | ○ | × | 接続を設定した後で、一時的にドライランにする（[2 章](#2-ドライランで流れを試す)） |
 
@@ -180,7 +210,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 リポジトリの値は **Settings** → **Secrets and variables** → **Actions** で、環境の値は **Settings** → **Environments** → 環境 で登録します。
 
-**`GCP_PROJECT_ID` と `GCP_SERVICE_ACCOUNT` は、リポジトリに登録しないでください。** 環境に値がない場合に、すべての環境で同じ値が使われ、`STAGING_` や `PRODUCTION_` で始まる値よりも優先されます。
+**`GCP_PROJECT_ID` と `GCP_SERVICE_ACCOUNT` は、リポジトリに登録しないでください。** 環境に値がない場合に、すべての環境で同じ値が使われ、`DEV_`、`STAGING_`、`PRODUCTION_` で始まる値よりも優先されます。
 
 リポジトリの値:
 
@@ -195,6 +225,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 | 環境 | `GCP_PROJECT_ID` | `GCP_SERVICE_ACCOUNT` |
 |---|---|---|
+| `dev` | `DEV_PROJECT_ID` | `appint-dev@DEV_PROJECT_ID.iam.gserviceaccount.com` |
 | `staging` | `STG_PROJECT_ID` | `appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com` |
 | `production-approval` | `PROD_PROJECT_ID` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
 | `production` | `PROD_PROJECT_ID` | `appint-production@PROD_PROJECT_ID.iam.gserviceaccount.com` |
@@ -203,6 +234,8 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 
 | 名前 | 値 |
 |---|---|
+| `DEV_GCP_PROJECT_ID` | `DEV_PROJECT_ID` |
+| `DEV_GCP_SERVICE_ACCOUNT` | `appint-dev@DEV_PROJECT_ID.iam.gserviceaccount.com` |
 | `STAGING_GCP_PROJECT_ID` | `STG_PROJECT_ID` |
 | `STAGING_GCP_SERVICE_ACCOUNT` | `appint-staging@STG_PROJECT_ID.iam.gserviceaccount.com` |
 | `PRODUCTION_GCP_PROJECT_ID` | `PROD_PROJECT_ID` |
@@ -219,7 +252,7 @@ gcloud iam service-accounts add-iam-policy-binding appint-production@PROD_PROJEC
 Secrets に登録しても、次の点に注意します。
 
 - 伏せ字は、登録した値と一致する文字列が対象で、完全には保証されません。最初の実行では、ログを確認してください。漏れても困らないプロジェクトで試すと安全です。
-- 認証先を Secrets に登録すると、含まれる本番のプロジェクト番号も伏せます。ステージングのプロジェクト番号が API のエラーに含まれる場合は、そのまま出ます。
+- 認証先を Secrets に登録すると、含まれる本番のプロジェクト番号も伏せます。開発環境とステージングのプロジェクト番号が API のエラーに含まれる場合は、そのまま出ます。
 - 統合の JSON と、自動生成する文書は、伏せられません。コネクタを使う統合の JSON には、プロジェクト ID が含まれます。
 
 ## 5. 初回の反映
@@ -230,7 +263,7 @@ Secrets に登録しても、次の点に注意します。
 
 ## 6. 日常の運用
 
-- **統合を変更する:** JSON を直接編集するか、コンソールで編集して **Download** した JSON で置き換え、プルリクエストを作ります。**リポジトリの JSON を正とします。**
+- **統合を変更する:** JSON を直接編集するか、コンソールで編集して **Download** した JSON で置き換えます。作業用のブランチから `staging` 宛てにプルリクエストを作ると、開発環境で確認できます。確認できたら、`staging` から `main` 宛てのプルリクエストで、ステージングでの確認と承認をします。**リポジトリの JSON を正とします。**
 - ダウンロードした JSON には、**メールアドレスや、環境を特定できる値が入ることがあります。** コミットの前に、`name`、`lockHolder`、`lastModifierEmail` を削除してください。
   - 残っていると、フックと Validate で失敗します。ほかの場所のメールアドレスは、警告します（`example.com` などの例示用は除く）。
   - フックを有効にしていないと、Validate で気づいた時点では、すでに push されて公開されています。その場合は、ファイルを直すだけでは履歴に残ります。
@@ -241,11 +274,13 @@ Secrets に登録しても、次の点に注意します。
 
 | 症状 | 原因と対処 |
 |---|---|
-| `Publish` が「承認して作った版がありません」で失敗する | 承認せずにマージしたか、承認の後で `main` の同じ統合が変わった。`main` で手動実行する |
+| `Publish` が「承認して作った版がありません」で失敗する | 承認せずにマージしたか、`staging` を経由せずに `main` にマージしたか、承認の後で `main` の同じ統合が変わった。`main` で手動実行する |
+| `Dev` や `Staging` が「統合名が 64 文字を超えます」で失敗する | 統合名に、接尾辞（最大 24 文字）と `_API_1` を足した長さの制限。統合名を 34 文字以内にする |
+| ステージングに反映されない（`Dev` が動く） | `staging` 以外のブランチのプルリクエストは、開発環境に反映する。ステージングには、`staging` から `main` 宛てのプルリクエストを作る |
 | アップロードが 403（`... is currently locked by ...`）で失敗する | コンソールで下書きを開いたままで、編集ロックが残っている。下書きを閉じるか破棄して、再実行する |
 | テストケースが `FAILED` になる | API は理由を返さない。コンソールで、下書きのテストケース（`case-1` など）を実行して確認する |
 | 承認ボタンが出ずに、先に進んでしまう | `production-approval` に必須レビュアーが設定されていない。無料、Pro、Team の非公開リポジトリでは設定できないので、[手動実行で承認する](#13-手動実行で承認する) |
-| ブランチで手動実行しても、ジョブがスキップされる | `MANUAL_APPROVAL` がリポジトリの変数にない |
+| ブランチで手動実行しても、ジョブがスキップされる | `MANUAL_APPROVAL` がリポジトリの変数にない。`staging` と `main` 以外のブランチでは、開発環境への反映だけで、承認にはならない |
 | ジョブは成功するのに、Google Cloud に何も反映されない | ドライランになっている。`GCP_WORKLOAD_IDENTITY_PROVIDER` が、リポジトリの Variables にも Secrets にもないか、`DRY_RUN` が `true` |
 | 「Variables と Secrets の両方に登録されています」で失敗する | 表示された名前を、どちらか片方から削除する |
 | 認証のステップか、`GCP_PROJECT_ID` の不足で失敗する | `GCP_WORKLOAD_IDENTITY_PROVIDER` を登録したが、環境ごとの値が足りない。4 章の変数を確認する |
@@ -259,7 +294,7 @@ GitHub に登録するものに、漏れるとそのまま悪用される鍵や�
 | 名前 | 要否 | 公開リポジトリでの秘匿 | 理由 |
 |---|---|---|---|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | 接続するなら必須 | **推奨**（Secrets） | 本番のプロジェクト番号を含む |
-| `GCP_PROJECT_ID`（`STAGING_`、`PRODUCTION_` が付くものを含む） | 接続するなら必須 | **推奨**（Secrets） | Google Cloud の構成が分かる |
+| `GCP_PROJECT_ID`（`DEV_`、`STAGING_`、`PRODUCTION_` が付くものを含む） | 接続するなら必須 | **推奨**（Secrets） | Google Cloud の構成が分かる |
 | `GCP_SERVICE_ACCOUNT`（同上） | 接続するなら必須 | **推奨**（Secrets） | 権限を持つアカウント名と、プロジェクト ID が分かる |
 | `GCP_REGION` | 接続するなら必須 | 不要 | 知られても影響が小さい |
 | `MANUAL_APPROVAL` | 手動実行で承認する場合 | 不要 | 動き方の切り替え（Variables のみ） |
@@ -273,7 +308,7 @@ Secrets にしても、書き込み権限のある人は、ワークフローを
 
 | 設定 | 要否 | 場所 |
 |---|---|---|
-| 環境 3 つ、`production-approval` の必須レビュアー、`production` の `main` 限定 | 承認ボタンを使うなら必須 | [1.1](#11-環境を作る) |
+| 環境 4 つ（`dev`、`staging`、`production-approval`、`production`）、`production-approval` の必須レビュアー、`production` の `main` 限定 | 承認ボタンを使うなら必須 | [1.1](#11-環境を作る) |
 | `main` のルールセット | 推奨（無料プランの非公開では適用されない） | [1.2](#12-main-を保護する) |
 | Secret scanning と push protection | 公開なら推奨 | **Settings** → **Advanced Security** の **Secret Protection** |
 | コミットのメールアドレスの非公開 | 公開なら推奨 | 右上のアイコン → **Settings** → **Emails** → **Keep my email addresses private**。手元の Git は、`git config user.email` に noreply のアドレスを設定する |
